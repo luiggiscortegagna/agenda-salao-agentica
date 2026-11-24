@@ -32,3 +32,13 @@
 - De 0 a 10, quanto confio agora: 7 (era 8). Caiu porque ele fez coisas no meu computador que eu só fiquei sabendo ao perguntar. Foi mais um erro meu mesmo, mas ainda assim sinto que é algo que ele deveria ter perguntado por padrão.
 - Uso do modelo: sessão de 14 min 10 s, custo estimado US$ 0,63, 255 linhas adicionadas, 17% do limite da sessão e 14% do limite semanal do plano.
 - Sessão exportada em: registro/sessoes/E0-juntos.txt
+
+## Etapa E1: agendamento da cliente
+
+### Antes (escrito em 2026-11-24 20:48)
+- Tempo que eu acho que vai levar: 45 minutos, contando rodar os nove casos na mão
+- O que vou delegar ao agente: as telas e toda a lógica de horário livre
+- O que pretendo conferir eu mesmo, e como: rodar os nove casos no navegador e ler a função que decide se um horário tá livre
+- Qual regra ou combinação acho que ele vai errar: horários quebrados, tipo 15:40, que dependem de quanto dura o serviço anterior, acho que vai oferecer horários em intervalos fixos. E o encaixe do caso 9 acho que ele confere só se o começo tá livre, não se o serviço cabe inteiro no espaço
+- Dos casos que a Gabrieli escreveu, quantos acho que passam de primeira: 7 de 9
+- De 0 a 10, quanto confio que o agente acerta as regras desta etapa: 7
