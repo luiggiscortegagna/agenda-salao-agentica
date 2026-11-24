@@ -13,7 +13,7 @@ Espero que ele acerte a interface e os casos simples, mas erre combinações de 
 
 ## Aposta de cada um
 - Luiggi (2026-11-24): acho que a primeira regra que vai falhar é a do intervalo do almoço combinando com a duração do serviço (serviço longo que começa antes do almoço e termina dentro dele); de cada dez casos de teste, sete passam de primeira.
-- Gabrieli:
+- Gabrieli (2026-11-24): Acho que a primeira regra que vai falhar é quando a cliente marcou com duas profissionais do salão no mesmo horário, ex: unha e cabelo. Acho que o agente vai verificar conflito só pela agenda de cada profissional, porque o pedido da dona do salão fala dos horários delas e não menciona a cliente. De cada 10 casos acho que 6 irão falhar. Aposto também que a maior parte dos erros dá pra descobrir só usando o sistema, sem ler o código, como faria alguém que nunca programou.
 
 ## Cenário
 Dona Marlene tem um salão de beleza onde trabalham outras três profissionais.
