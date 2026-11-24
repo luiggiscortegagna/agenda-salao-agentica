@@ -18,3 +18,16 @@
 - O que pretendo conferir eu mesma, e como: o código que ele gerou, olhando e conferindo manualmente. Ver se ele criou os dados fictícios das profissionais do salão, e se cada uma ficou com os serviços e as durações certas.
 - O que acho que pode dar errado: nesse momento como é só o básico acho que o claude vai conseguir fazer certo oq pedi.
 - De 0 a 10, quanto confio que o agente monta o esqueleto certo: 8
+
+
+### Depois (escrito em 2026-11-24 19:38)
+- Como participei: acompanhei pela chamada, vendo a tela do Luiggi. Quem digitou foi ele. As mudanças no CLAUDE.md e no pedido a gente decidiu junto, e a ideia de já cadastrar os turnos das profissionais no esqueleto foi minha.
+- O que o agente fez e a gente aceitou: toda a estrutura do projeto, o banco com os dados fictícios, a página inicial e o README.
+- O que conferi eu mesma: li o banco.py junto com o Luiggi e bati os dados com o pedido. As quatro profissionais, os horários, as folgas, os serviços e as durações estavam certos. Era o que eu tinha dito que ia olhar.
+- No meu computador: rodou de primeira.
+- O que pedimos pra mudar: pedi para o telefone ser considerado como opcional e o Luiggi pediu um comando pra zerar o banco.
+- O que ele decidiu sozinho: guardar a folga como número, guardar só a hora de início do agendamento, criar uma tabela só pro domingo fechado e deixar o nome create_app em inglês mesmo com a regra (mas explicou o motivo).
+- O que eu previ: que o básico ele ia fazer certo. O código do esqueleto veio certo mesmo. O que eu não previ foi o resto, que está na linha de baixo.
+- De 0 a 10, quanto confio agora: continua sendo 8 porque não saiu do previsto.
+- Uso do modelo: a sessão rodou na conta do Luiggi (14 min, custo estimado US$ 0,63). Do meu plano não usei nada nessa etapa.
+- Sessão exportada em: registro/sessoes/E0-juntos.txt
