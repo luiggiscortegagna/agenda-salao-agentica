@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - seus dados</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico.duracao_minutos }} minutos)</p>
+    <p>Profissional: <strong>{{ profissional.nome }}</strong></p>
+    <p>Dia e horário: <strong>{{ dia.strftime('%d/%m/%Y') }} às {{ hora }}</strong></p>
+
+    <h2>4. Seus dados</h2>
+    {% if erro %}
+    <p><strong>{{ erro }}</strong></p>
+    {% endif %}
+    <form method="post" action="{{ url_for('agendamento.confirmar') }}">
+        <input type="hidden" name="servico" value="{{ servico.id }}">
+        <input type="hidden" name="profissional" value="{{ profissional.id }}">
+        <input type="hidden" name="data" value="{{ dia.isoformat() }}">
+        <input type="hidden" name="hora" value="{{ hora }}">
+        <p>
+            <label>Nome: <input type="text" name="nome" value="{{ nome }}" required></label>
+        </p>
+        <p>
+            <label>Telefone (opcional): <input type="tel" name="telefone" value="{{ telefone }}"></label>
+        </p>
+        <button type="submit">Confirmar agendamento</button>
+    </form>
+
+    <p><a href="{{ url_for('agendamento.escolher_horario', servico=servico.id, profissional=profissional.id, data=dia.isoformat()) }}">Escolher outro horário</a></p>
+</body>
+</html>

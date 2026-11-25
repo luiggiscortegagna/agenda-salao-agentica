@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - escolha a profissional</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico.duracao_minutos }} minutos)</p>
+    <h2>2. Escolha a profissional</h2>
+    {% if profissionais %}
+    <ul>
+        {% for profissional in profissionais %}
+        <li>
+            <a href="{{ url_for('agendamento.escolher_horario', servico=servico.id, profissional=profissional.id) }}">{{ profissional.nome }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhuma profissional faz esse serviço no momento.</p>
+    {% endif %}
+    <p><a href="{{ url_for('agendamento.inicio') }}">Escolher outro serviço</a></p>
+</body>
+</html>

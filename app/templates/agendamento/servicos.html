@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - escolha o serviço</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <h2>1. Escolha o serviço</h2>
+    <ul>
+        {% for servico in servicos %}
+        <li>
+            <a href="{{ url_for('agendamento.escolher_profissional', servico=servico.id) }}">{{ servico.nome }}</a>
+            ({{ servico.duracao_minutos }} minutos)
+        </li>
+        {% endfor %}
+    </ul>
+    <p><a href="{{ url_for('inicio') }}">Voltar ao início</a></p>
+</body>
+</html>

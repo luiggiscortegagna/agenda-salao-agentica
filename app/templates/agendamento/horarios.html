@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - escolha o dia e o horário</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico.duracao_minutos }} minutos)</p>
+    <p>Profissional: <strong>{{ profissional.nome }}</strong></p>
+
+    {% if aviso %}
+    <p><strong>{{ aviso }}</strong></p>
+    {% endif %}
+
+    <h2>3. Escolha o dia</h2>
+    <form method="get" action="{{ url_for('agendamento.escolher_horario') }}">
+        <input type="hidden" name="servico" value="{{ servico.id }}">
+        <input type="hidden" name="profissional" value="{{ profissional.id }}">
+        <select name="data">
+            {% for opcao in dias %}
+            <option value="{{ opcao.isoformat() }}" {% if opcao == dia %}selected{% endif %}>
+                {{ opcao.strftime('%d/%m/%Y') }} ({{ nomes_dias[opcao.weekday()] }})
+            </option>
+            {% endfor %}
+        </select>
+        <button type="submit">Ver horários</button>
+    </form>
+
+    {% if dia %}
+    <h2>Horários livres em {{ dia.strftime('%d/%m/%Y') }}</h2>
+    {% if horarios %}
+    <ul>
+        {% for hora in horarios %}
+        <li>
+            <a href="{{ url_for('agendamento.confirmar', servico=servico.id, profissional=profissional.id, data=dia.isoformat(), hora=hora) }}">{{ hora }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Não há horários livres nesse dia. Escolha outro dia, por favor.</p>
+    {% endif %}
+    {% endif %}
+
+    <p><a href="{{ url_for('agendamento.escolher_profissional', servico=servico.id) }}">Escolher outra profissional</a></p>
+</body>
+</html>
