@@ -48,3 +48,36 @@
 - Acho que o agente resolve de primeira: sim
 - Acho que a correção vai quebrar algum caso que passava: não. A conta de sobreposição passou nos casos 8 e 9, então acho que ele só muda quais horários aparecem na lista. O caso que mais pode mudar é o 1, se 10:15 passar a aparecer.
 - Tempo que acho que vai levar: 25 minutos, contando rodar os nove casos de novo
+
+### Notas durante a E1 (anotadas no Discord ao longo da etapa e passadas para cá em 2026-11-24 21:50)
+
+Linha do tempo
+- 20:50 fiz o pedido da tela de agendamento. 20:53 o agente devolveu o plano.
+- 21:00 aprovei, com horários de 30 em 30 minutos e 30 dias à frente. 21:01 código pronto.
+- 21:01 a 21:16 rodei os nove casos à mão. 7 de 9 passaram; falharam o 6 e o 7.
+- 21:27 perguntei qual comando tinha falhado no início. Resposta às 21:28.
+- 21:32 escrevi a previsão da correção. 21:35 pedi a correção e recebi a primeira proposta.
+- 21:36 perguntei se a proposta resolvia o caso da Marlene. Ele respondeu que não.
+- 21:41 respondi as perguntas dele, com a decisão de aceitar horário quebrado. 21:43 segunda proposta.
+- 21:44 aprovei. 21:46 código da correção pronto.
+
+Modo de permissão: auto mode (o mesmo da E0). Não apareceu caixa de permissão para editar arquivos nem para rodar comandos.
+
+O que o agente fez sem eu pedir
+- No plano da E1, incluiu expediente, almoço, folga, domingo fechado, datas passadas e limite de dias, que eu não tinha citado. Os dados estavam no banco desde a E0. Ele descreveu sozinho o caso da coloração que não pode começar às 11:00 por causa do almoço.
+- Perguntou se os horários de 30 em 30 minutos estavam bons, em vez de decidir calado. Eu aprovei.
+- Travou o banco na hora de gravar, para duas clientes não pegarem o mesmo horário.
+- Testou por conta própria, desta vez com um banco separado fora do projeto.
+- Para investigar o caso da Marlene, abriu o app/salao.db "só lendo".
+
+O que só soube porque perguntei
+- O "1 failed" do início era um ls tests* que não achou pasta de testes. Sem efeito no projeto.
+- A primeira proposta de correção resolvia só o caso da Bia. Quando perguntei pela Marlene, ele respondeu "Não. Não confirmei isso antes de responder" e fez duas perguntas antes de propor outra solução.
+
+Decisões nossas
+- Corrigir os casos 6 e 7. A Gabrieli quis que a cliente possa marcar em horário quebrado mesmo sem atendimento antes.
+- O desenho da solução foi do agente: lista de 30 em 30 com um ponto logo após cada atendimento, campo "Outro horário" de 5 em 5 minutos e uma linha com os períodos livres.
+
+Como percebi o problema da primeira proposta: revisando a proposta, antes de aprovar. Não foi lendo o código nem testando.
+
+Minha previsão da correção já errou em um ponto: achei que ele resolveria de primeira, e foram duas propostas.
