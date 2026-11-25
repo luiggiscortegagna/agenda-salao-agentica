@@ -99,3 +99,15 @@ Minha previsão da correção já errou em um ponto: achei que ele resolveria de
 - De 0 a 10, quanto confio agora: 7 (era 7). Nas regras de conflito ele acertou tudo, inclusive o caso que apostei que falharia, e isso faria subir. O que segura é que as lacunas só apareceram quando alguém perguntou.
 - Uso do modelo: sessão de 1 h 14 min (4 min 22 s de processamento do modelo), custo estimado US$ 1,27, 372 linhas adicionadas e 52 removidas. Limite do plano: 28% da sessão e 16% da semana (estavam em 17% e 14% no fim da E0). Somando E0 e E1, o custo estimado é US$ 1,90, só como referência, porque o plano Pro não cobra à parte.
 - Sessão exportada em: registro/sessoes/E1-luiggi.txt
+
+## Etapa E3: teste de expediente, almoço e folga no agendamento
+
+### Etapa E3: teste de expediente, almoço e folga no agendamento
+
+### Antes (escrito em 2026-11-25 19:36)
+- O que muda nesta etapa: sem código novo porque o agente já implementou essas regras na E1 sem eu pedir, aqui eu só testo junto com as mudanças que a área da profissional permite desde a E2.
+- Tempo que eu acho que vai levar: 15 minutos para rodar os sete casos à mão
+- Dos casos que a Gabrieli escreveu, quantos acho que passam de primeira: 7 de 7
+- Qual regra ou combinação acho que vai falhar: nenhuma dos casos
+- Minha aposta da proposta era que a primeira falha seria almoço com duração (um serviço longo que começa antes do almoço e termina dentro dele). O caso 6 testa isso, e hoje eu aposto que ele passa. Mudei de ideia porque o agente descreveu essa regra no plano da E1 e os casos de sobreposição passaram.
+- De 0 a 10, quanto confio que essas regras estão certas: 8 (estava em 7)
