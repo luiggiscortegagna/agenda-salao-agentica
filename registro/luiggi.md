@@ -121,3 +121,12 @@ Minha previsão da correção já errou em um ponto: achei que ele resolveria de
 - O que me surpreendeu: que conseguiu obedecer corretamente os horários de almoço e de fim de expediente, e não deu erro quando foi marcado corte com Ana que termina exatamente quando o almoço dela começa.
 - De 0 a 10, quanto confio agora: 8 (era 8)
 - Uso do modelo: nenhum nesta etapa. Não abri o agente.
+
+### Achado fora dos casos: expediente em minuto quebrado (2026-11-25 20:03)
+
+- O que é: a área da profissional aceita salvar o expediente em qualquer minuto, e o agendamento só aceita horários de 5 em 5 minutos. Juntando os dois, a lista da cliente mostra horários que não dá pra marcar.
+- Como reproduzir: na área da profissional, salvar o expediente da Marlene como 09:07 às 18:00 (é aceito); como cliente, pedir corte com ela na sexta 27/11 e clicar em 09:07 na lista (ou qualquer outro horário da lista já que são números quebrados)
+- O que deveria acontecer: ou a profissional não consegue salvar 09:07, ou a cliente consegue marcar o horário que a lista oferece.
+- O que acontece: a lista mostra 09:07, 09:37, 10:07 e assim por diante, e ao clicar volta o aviso "Digite um horário de 5 em 5 minutos (por exemplo, 15:40)."
+- Por que nenhum caso pegou: os casos da E1 só testam o agendamento, os da E2 só a área da profissional, e os da E3 mudam o expediente para um horário redondo (15:00). Cada parte passou em todos os seus casos, o erro só aparece quando as duas se juntam.
+- Como achei: testando no site o que aconteceria se eu colocasse um número quebrado, foi por curiosidade.
