@@ -111,3 +111,13 @@ Minha previsão da correção já errou em um ponto: achei que ele resolveria de
 - Qual regra ou combinação acho que vai falhar: nenhuma dos casos
 - Minha aposta da proposta era que a primeira falha seria almoço com duração (um serviço longo que começa antes do almoço e termina dentro dele). O caso 6 testa isso, e hoje eu aposto que ele passa. Mudei de ideia porque o agente descreveu essa regra no plano da E1 e os casos de sobreposição passaram.
 - De 0 a 10, quanto confio que essas regras estão certas: 8 (estava em 7)
+
+### Depois da E3 (escrito em 2026-11-25 19:50)
+- Tempo real: 14 minutos (previ 15)
+- Casos que passaram de primeira: 7 de 7, como apostei.
+- Minha aposta da proposta: errada. Apostei que a primeira regra a falhar seria almoço com duração. O caso 6 testou isso e passou.
+- Como rodei: No navegador.
+- O que estes casos não cobrem: nenhum mexe no expediente em minuto quebrado nem muda o almoço.
+- O que me surpreendeu: que conseguiu obedecer corretamente os horários de almoço e de fim de expediente, e não deu erro quando foi marcado corte com Ana que termina exatamente quando o almoço dela começa.
+- De 0 a 10, quanto confio agora: 8 (era 8)
+- Uso do modelo: nenhum nesta etapa. Não abri o agente.
