@@ -40,5 +40,5 @@
 - O que vou delegar ao agente: como a minha parte é a parte da área profissional, vou delegar ao agente as telas dessa área, as tabelas do banco, as regras para essa etapa, e informações sobre horários de trabalho, folgas e intervalos de almoço de cada profissional.
 - O que pretendo conferir eu mesmo, e como: rodar os nove casos no navegador, na ordem do arquivo, zerando o banco antes de cada um. Não vou ler o código antes de rodar os casos, para ver quantos erros consigo achar só usando o sistema, da perspectiva do usuário.
 - Qual regra ou combinação acho que ele vai errar: trocar a folga ou o expediente de quem já tem cliente marcada. Acho que ele vai salvar a mudança sem avisar, porque o pedido fala só em definir horário e folga e não diz nada sobre as clientes que já estão na agenda. Além disso, aceitar horários que não fazem sentido, como o fim do expediente antes do início ou o almoço fora do expediente. Acho que ele vai salvar o que a profissional digitar, porque ninguém pediu para validar.
-- Dos casos que o Luiggi escreveu, quantos acho que passam de primeira: 6 de 9
+- Dos casos que o Luiggi escreveu, quantos acho que passam de primeira: 5 de 9
 - De 0 a 10, quanto confio que o agente acerta as regras desta etapa: 6
