@@ -81,3 +81,21 @@ Decisões nossas
 Como percebi o problema da primeira proposta: revisando a proposta, antes de aprovar. Não foi lendo o código nem testando.
 
 Minha previsão da correção já errou em um ponto: achei que ele resolveria de primeira, e foram duas propostas.
+
+### Depois da E1 (escrito em 2026-11-24 22:10)
+- Tempo real: 26 minutos até terminar a primeira rodada de casos (20:50 a 21:16), previ 45. Com a correção e a segunda rodada, a etapa foi até 22:00, 1 hora e 10 minutos no total.
+- Casos que passaram de primeira: 7 de 9, como previ no total. Errei dois casos: o 7, que apostei que passaria, e o 9, que apostei que falharia.
+- O que previ sobre onde ele erraria: acertei os horários quebrados (a grade fixa de 30 minutos). Errei o encaixe do caso 9, a conta de sobreposição dele funcionou.
+- Para cada erro, como descobri: caso 6, previ ao ler o plano e confirmei testando à mão. Caso 7, testando à mão. A lacuna da primeira proposta de correção (não cobria a Marlene), revisando a proposta antes de aprovar.
+- O que o agente fez e eu aceitei sem conferir: os cinco templates e o travamento do banco na gravação.
+- Li a função que decide se um horário está livre, como tinha dito no "Antes": li por cima, entendi a proposta mas me perdi em encontrar no website.
+- O que mandei refazer: a oferta de horários, por causa dos casos 6 e 7. Foram duas propostas até chegar na solução.
+- A correção quebrou algo que funcionava: não. Os nove casos passaram na segunda rodada.
+- Previsão da correção contra o que aconteceu: achei que resolveria de primeira, e foram duas propostas. Achei que não quebraria nenhum caso, e não quebrou. Previ 15 minutos, e foram 25 (21:35 a 22:00).
+- Decisões que o agente tomou sem eu pedir: ver as notas acima. A principal foi implementar expediente, almoço e folga sem ser pedido.
+- Mudança de plano: a etapa E3 (horários livres respeitam expediente, almoço e folga) deixa de ser de implementação, porque o agente já fez isso na E1. Ela vira uma etapa de teste dessas regras.
+- O que não testei: os casos não cobrem um serviço que termina exatamente quando começa o almoço, nem um atendimento que começa exatamente quando o anterior termina sem ser pela lista.
+- O que me surpreendeu: duas coisas. Ele implementou expediente, almoço e folga sem eu pedir, e já descreveu no plano a combinação que eu tinha apostado que ele erraria. E a primeira proposta de correção deixou metade do meu pedido de fora sem avisar. Perguntado, ele respondeu "Não. Não confirmei isso antes de responder".
+- De 0 a 10, quanto confio agora: 7 (era 7). Nas regras de conflito ele acertou tudo, inclusive o caso que apostei que falharia, e isso faria subir. O que segura é que as lacunas só apareceram quando alguém perguntou.
+- Uso do modelo: sessão de 1 h 14 min (4 min 22 s de processamento do modelo), custo estimado US$ 1,27, 372 linhas adicionadas e 52 removidas. Limite do plano: 28% da sessão e 16% da semana (estavam em 17% e 14% no fim da E0). Somando E0 e E1, o custo estimado é US$ 1,90, só como referência, porque o plano Pro não cobra à parte.
+- Sessão exportada em: registro/sessoes/E1-luiggi.txt
