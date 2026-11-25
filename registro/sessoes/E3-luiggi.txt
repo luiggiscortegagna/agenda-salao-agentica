@@ -1,0 +1,12 @@
+Etapa E3 - Luiggi
+Data: 2026-11-25
+
+Nesta etapa não houve sessão com o agente.
+
+A E3 foi uma etapa de teste, sem código novo, as regras de expediente, almoço e folga já tinham sido implementadas pelo agente na E1, e a área da profissional na E2. Rodei os sete casos escritos pela Gabrieli à mão, no navegador.
+
+Uso do modelo: nenhum.
+
+Onde está o registro desta etapa:
+- registro/casos/E3.md: casos, apostas e resultados.
+- registro/luiggi.md: "Antes" e "Depois" da E3.
