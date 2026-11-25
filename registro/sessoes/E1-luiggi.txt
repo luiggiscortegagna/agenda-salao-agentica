@@ -1,0 +1,1135 @@
+ ▐▛███▛█   Claude Code v2.1.331
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~\Documents\agenda-salao-agentica
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus 5.5. Switch with /model.
+
+❯ leia o CLAUDE.md. Agora, quero a tela de agendamento da cliente em            
+  app/agendamento.py e app/templates/agendamento/. A cliente escolhe o serviço, 
+  depois uma profissional que faz aquele serviço, dia e horário disponível, e   
+  então a cliente informa o nome e opcionalmente telefone, cada serviço tem sua 
+  duração e uma profissional NÃO pode ter duas clientes ao mesmo tempo          
+
+  Listed 1 directory, ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● Li o CLAUDE.md e o código que já existe em app/ (banco.py, __init__.py, os
+  blueprints vazios). Não abri registro/, artigos/ nem proposta.md. Antes de
+  escrever qualquer código, esta é a proposta:
+
+  Fluxo em 4 páginas (cada passo leva o que foi escolhido para o próximo pela
+  URL):
+  1. /agendamento/: lista dos serviços com a duração de cada um.
+  2. /agendamento/profissional?servico=…: só as profissionais que fazem esse
+     serviço (tabela profissional_servico).
+  3. /agendamento/horario?servico=…&profissional=…&data=…: a cliente escolhe o
+     dia e vê os horários livres daquele dia.
+  4. /agendamento/confirmar: formulário com nome (obrigatório) e telefone
+     (opcional). Ao enviar, grava e mostra uma página de "agendamento
+     confirmado".
+
+  Regras do horário disponível (numa função horarios_livres em agendamento.py):
+  - Os horários começam a cada 30 minutos, dentro do expediente da profissional.
+  - O serviço inteiro precisa caber antes do fim do expediente e não pode
+    encostar no almoço. Uma Coloração de 120 min, por exemplo, não começa às
+    11:00 se o almoço é às 12:00.
+  - Não aparecem: o dia de folga dela, os dias fechados (domingo), datas
+    passadas e horários que já passaram hoje.
+  - Sem conflito: um horário só aparece se o intervalo [início, início +
+    duração] não se sobrepõe a nenhum agendamento da profissional naquele dia. A
+    duração vem do serviço de cada agendamento.
+  - Ao gravar, a regra é verificada de novo. Se duas clientes escolherem o mesmo
+    horário ao mesmo tempo, a segunda recebe uma mensagem e volta para a
+    escolha de horário.
+
+  Arquivos: app/agendamento.py e 5 templates em app/templates/agendamento/
+  (servicos, profissionais, horarios, confirmar, sucesso), em HTML simples sem
+  CSS externo. Não mexo no banco, não adiciono dependência e não crio testes
+  automáticos agora, a não ser que você peça.
+
+  Pontos em aberto que você pode querer ajustar:
+  - Os horários de 30 em 30 minutos estão bons, ou prefere de 15 em 15?
+  - Até quantos dias à frente a cliente pode agendar? Sugiro 30.
+
+  Posso seguir?
+
+✻ Cooked for 19s · done 8:53 PM
+
+※ recap: Estamos criando a tela de agendamento da cliente em app/agendamento.py e enviei a proposta do fluxo em 4 passos, sem conflito de horário. Falta você confirmar ou ajustar: horários a cada 30 minutos e agendamento até 30 dias à frente. (turn off recaps in /config)
+
+❯ pode seguir, 30 em 30 minutos e 30 dias                                       
+
+● Write(app\agendamento.py)
+  ⎿  Added 234 lines, removed 3 lines
+        1 -"""Agendamento feito pela cliente. As páginas ficam em templat
+          -es/agendamento/."""                                           
+        1 +"""Agendamento feito pela cliente. As páginas ficam em templat
+          +es/agendamento/.                                              
+        2 
+        3 -from flask import Blueprint                                   
+        3 +Passos: serviço -> profissional -> dia e horário -> nome e tel
+          +efone -> confirmado.                                          
+        4 +"""                                                           
+        5 
+        6 +from datetime import date, datetime, timedelta                
+        7 +                                                              
+        8 +from flask import Blueprint, abort, redirect, render_template,
+          + request, url_for                                             
+        9 +                                                              
+       10 +from app import banco                                         
+       11 +                                                              
+       12  agendamento = Blueprint("agendamento", __name__, url_prefix="/
+           agendamento")
+       13 
+       14 +INTERVALO_MINUTOS = 30  # os horários começam de 30 em 30 minu
+          +tos                                                           
+       15 +DIAS_A_FRENTE = 30      # a cliente pode agendar até 30 dias a
+          + partir de hoje                                               
+       16 
+       17 +NOMES_DIAS = ["segunda", "terça", "quarta", "quinta", "sexta",
+          + "sábado", "domingo"]                                         
+       18 +                                                              
+       19 +                                                              
+       20 +# ---------- Funções de apoio ----------                      
+       21 +                                                              
+       22 +def para_minutos(hora):                                       
+       23 +    """Converte "09:30" em 570 (minutos desde a meia-noite).""
+          +"                                                             
+       24 +    horas, minutos = hora.split(":")                          
+       25 +    return int(horas) * 60 + int(minutos)                     
+       26 +                                                              
+       27 +                                                              
+       28 +def para_hora(minutos):                                       
+       29 +    """Converte 570 em "09:30"."""                            
+       30 +    return f"{minutos // 60:02d}:{minutos % 60:02d}"          
+       31 +                                                              
+       32 +                                                              
+       33 +def se_sobrepoem(inicio_a, fim_a, inicio_b, fim_b):           
+       34 +    """Dois intervalos se sobrepõem quando um começa antes de 
+          +o outro terminar."""                                          
+       35 +    return inicio_a < fim_b and inicio_b < fim_a              
+       36 +                                                              
+       37 +                                                              
+       38 +def buscar_servico(conexao, servico_id):                      
+       39 +    servico = conexao.execute(                                
+       40 +        "SELECT * FROM servicos WHERE id = ?", (servico_id,)  
+       41 +    ).fetchone()                                              
+       42 +    if servico is None:                                       
+       43 +        abort(404)                                            
+       44 +    return servico                                            
+       45 +                                                              
+       46 +                                                              
+       47 +def buscar_profissional_do_servico(conexao, profissional_id, s
+          +ervico_id):                                                   
+       48 +    """Busca a profissional, mas só se ela fizer o serviço esc
+          +olhido."""                                                    
+       49 +    profissional = conexao.execute(                           
+       50 +        "SELECT p.* FROM profissionais p"                     
+       51 +        " JOIN profissional_servico ps ON ps.profissional_id =
+          + p.id"                                                        
+       52 +        " WHERE p.id = ? AND ps.servico_id = ?",              
+       53 +        (profissional_id, servico_id),                        
+       54 +    ).fetchone()                                              
+       55 +    if profissional is None:                                  
+       56 +        abort(404)                                            
+       57 +    return profissional                                       
+       58 +                                                              
+       59 +                                                              
+       60 +def ler_data(texto):                                          
+       61 +    """Converte "2026-11-24" em date. Devolve None se o texto 
+          +for inválido."""                                              
+       62 +    try:                                                      
+       63 +        return datetime.strptime(texto, "%Y-%m-%d").date()    
+       64 +    except (TypeError, ValueError):                           
+       65 +        return None                                           
+       66 +                                                              
+       67 +                                                              
+       68 +def dias_disponiveis(conexao, profissional):                  
+       69 +    """Próximos dias em que a profissional trabalha e o salão 
+          +está aberto."""                                               
+       70 +    fechados = [linha["dia_semana"] for linha in conexao.execu
+          +te("SELECT dia_semana FROM dias_fechados")]                   
+       71 +    hoje = date.today()                                       
+       72 +    dias = []                                                 
+       73 +    for i in range(DIAS_A_FRENTE + 1):                        
+       74 +        dia = hoje + timedelta(days=i)                        
+       75 +        if dia.weekday() in fechados or dia.weekday() == profi
+          +ssional["dia_folga"]:                                         
+       76 +            continue                                          
+       77 +        dias.append(dia)                                      
+       78 +    return dias                                               
+       79 +                                                              
+       80 +                                                              
+       81 +def horarios_livres(conexao, profissional, servico, dia):     
+       82 +    """Horários em que o serviço inteiro cabe na agenda da pro
+          +fissional naquele dia.                                        
+       83 +                                                              
+       84 +    O serviço precisa caber dentro do expediente, não pode peg
+          +ar o almoço                                                   
+       85 +    e não pode se sobrepor a nenhum agendamento que ela já tem
+          +.                                                             
+       86 +    """                                                       
+       87 +    if dia not in dias_disponiveis(conexao, profissional):    
+       88 +        return []                                             
+       89 +                                                              
+       90 +    duracao = servico["duracao_minutos"]                      
+       91 +    inicio_trabalho = para_minutos(profissional["inicio_trabal
+          +ho"])                                                         
+       92 +    fim_trabalho = para_minutos(profissional["fim_trabalho"]) 
+       93 +                                                              
+       94 +    # Intervalos ocupados: o almoço e os agendamentos já marca
+          +dos.                                                          
+       95 +    ocupados = [(para_minutos(profissional["inicio_almoco"]), 
+          +para_minutos(profissional["fim_almoco"]))]                    
+       96 +    agendados = conexao.execute(                              
+       97 +        "SELECT a.hora_inicio, s.duracao_minutos FROM agendame
+          +ntos a"                                                       
+       98 +        " JOIN servicos s ON s.id = a.servico_id"             
+       99 +        " WHERE a.profissional_id = ? AND a.data = ?",        
+      100 +        (profissional["id"], dia.isoformat()),                
+      101 +    ).fetchall()                                              
+      102 +    for agendado in agendados:                                
+      103 +        inicio = para_minutos(agendado["hora_inicio"])        
+      104 +        ocupados.append((inicio, inicio + agendado["duracao_mi
+          +nutos"]))                                                     
+      105 +                                                              
+      106 +    # Se o dia é hoje, não mostra horários que já passaram.   
+      107 +    agora = datetime.now()                                    
+      108 +    minimo = inicio_trabalho                                  
+      109 +    if dia == agora.date():                                   
+      110 +        minimo = max(minimo, agora.hour * 60 + agora.minute + 
+          +1)                                                            
+      111 +                                                              
+      112 +    livres = []                                               
+      113 +    inicio = inicio_trabalho                                  
+      114 +    while inicio + duracao <= fim_trabalho:                   
+      115 +        fim = inicio + duracao                                
+      116 +        livre = all(not se_sobrepoem(inicio, fim, oc_inicio, o
+          +c_fim) for oc_inicio, oc_fim in ocupados)                     
+      117 +        if inicio >= minimo and livre:                        
+      118 +            livres.append(para_hora(inicio))                  
+      119 +        inicio += INTERVALO_MINUTOS                           
+      120 +    return livres                                             
+      121 +                                                              
+      122 +                                                              
+      123 +# ---------- Páginas ----------                               
+      124 +                                                              
+      125  @agendamento.route("/")
+      126  def inicio():
+       10 -    return "Agendamento: em construção."                      
+      127 +    """Passo 1: a cliente escolhe o serviço."""               
+      128 +    conexao = banco.conectar()                                
+      129 +    servicos = conexao.execute("SELECT * FROM servicos ORDER B
+          +Y nome").fetchall()                                           
+      130 +    conexao.close()                                           
+      131 +    return render_template("agendamento/servicos.html", servic
+          +os=servicos)                                                  
+      132 +                                                              
+      133 +                                                              
+      134 +@agendamento.route("/profissional")                           
+      135 +def escolher_profissional():                                  
+      136 +    """Passo 2: a cliente escolhe uma profissional que faz o s
+          +erviço."""                                                    
+      137 +    servico_id = request.args.get("servico", type=int)        
+      138 +    conexao = banco.conectar()                                
+      139 +    servico = buscar_servico(conexao, servico_id)             
+      140 +    profissionais = conexao.execute(                          
+      141 +        "SELECT p.* FROM profissionais p"                     
+      142 +        " JOIN profissional_servico ps ON ps.profissional_id =
+          + p.id"                                                        
+      143 +        " WHERE ps.servico_id = ? ORDER BY p.nome",           
+      144 +        (servico_id,),                                        
+      145 +    ).fetchall()                                              
+      146 +    conexao.close()                                           
+      147 +    return render_template(                                   
+      148 +        "agendamento/profissionais.html", servico=servico, pro
+          +fissionais=profissionais                                      
+      149 +    )                                                         
+      150 +                                                              
+      151 +                                                              
+      152 +@agendamento.route("/horario")                                
+      153 +def escolher_horario():                                       
+      154 +    """Passo 3: a cliente escolhe o dia e depois um horário li
+          +vre."""                                                       
+      155 +    servico_id = request.args.get("servico", type=int)        
+      156 +    profissional_id = request.args.get("profissional", type=in
+          +t)                                                            
+      157 +    dia = ler_data(request.args.get("data"))                  
+      158 +                                                              
+      159 +    conexao = banco.conectar()                                
+      160 +    servico = buscar_servico(conexao, servico_id)             
+      161 +    profissional = buscar_profissional_do_servico(conexao, pro
+          +fissional_id, servico_id)                                     
+      162 +    dias = dias_disponiveis(conexao, profissional)            
+      163 +    horarios = horarios_livres(conexao, profissional, servico,
+          + dia) if dia else []                                          
+      164 +    conexao.close()                                           
+      165 +                                                              
+      166 +    return render_template(                                   
+      167 +        "agendamento/horarios.html",                          
+      168 +        servico=servico,                                      
+      169 +        profissional=profissional,                            
+      170 +        dias=dias,                                            
+      171 +        dia=dia,                                              
+      172 +        horarios=horarios,                                    
+      173 +        nomes_dias=NOMES_DIAS,                                
+      174 +        aviso=request.args.get("aviso"),                      
+      175 +    )                                                         
+      176 +                                                              
+      177 +                                                              
+      178 +@agendamento.route("/confirmar", methods=["GET", "POST"])     
+      179 +def confirmar():                                              
+      180 +    """Passo 4: a cliente informa nome e telefone (opcional) e
+          + o agendamento é gravado."""                                  
+      181 +    dados = request.form if request.method == "POST" else requ
+          +est.args                                                      
+      182 +    servico_id = dados.get("servico", type=int)               
+      183 +    profissional_id = dados.get("profissional", type=int)     
+      184 +    dia = ler_data(dados.get("data"))                         
+      185 +    hora = dados.get("hora", "")                              
+      186 +                                                              
+      187 +    conexao = banco.conectar()                                
+      188 +    servico = buscar_servico(conexao, servico_id)             
+      189 +    profissional = buscar_profissional_do_servico(conexao, pro
+          +fissional_id, servico_id)                                     
+      190 +    if dia is None:                                           
+      191 +        conexao.close()                                       
+      192 +        abort(400)                                            
+      193 +                                                              
+      194 +    voltar_para_horarios = url_for(                           
+      195 +        "agendamento.escolher_horario",                       
+      196 +        servico=servico_id,                                   
+      197 +        profissional=profissional_id,                         
+      198 +        data=dia.isoformat(),                                 
+      199 +        aviso="Esse horário não está mais disponível. Escolha 
+          +outro, por favor.",                                           
+      200 +    )                                                         
+      201 +                                                              
+      202 +    # Confere de novo: outra cliente pode ter pegado o horário
+          + enquanto esta escolhia.                                      
+      203 +    if hora not in horarios_livres(conexao, profissional, serv
+          +ico, dia):                                                    
+      204 +        conexao.close()                                       
+      205 +        return redirect(voltar_para_horarios)                 
+      206 +                                                              
+      207 +    erro = None                                               
+      208 +    if request.method == "POST":                              
+      209 +        nome = request.form.get("nome", "").strip()           
+      210 +        telefone = request.form.get("telefone", "").strip()   
+      211 +        if not nome:                                          
+      212 +            erro = "Informe o seu nome."                      
+      213 +        else:                                                 
+      214 +            conexao.execute(                                  
+      215 +                "INSERT INTO agendamentos"                    
+      216 +                " (profissional_id, servico_id, nome_cliente, 
+          +telefone_cliente, data, hora_inicio)"                         
+      217 +                " VALUES (?, ?, ?, ?, ?, ?)",                 
+      218 +                (profissional_id, servico_id, nome, telefone o
+          +r None, dia.isoformat(), hora),                               
+      219 +            )                                                 
+      220 +            conexao.commit()                                  
+      221 +            conexao.close()                                   
+      222 +            return render_template(                           
+      223 +                "agendamento/sucesso.html",                   
+      224 +                servico=servico,                              
+      225 +                profissional=profissional,                    
+      226 +                dia=dia,                                      
+      227 +                hora=hora,                                    
+      228 +                nome=nome,                                    
+      229 +            )                                                 
+      230 +                                                              
+      231 +    conexao.close()                                           
+      232 +    return render_template(                                   
+      233 +        "agendamento/confirmar.html",                         
+      234 +        servico=servico,                                      
+      235 +        profissional=profissional,                            
+      236 +        dia=dia,                                              
+      237 +        hora=hora,                                            
+      238 +        erro=erro,                                            
+      239 +        nome=request.form.get("nome", ""),                    
+      240 +        telefone=request.form.get("telefone", ""),            
+      241 +    )                                                         
+
+● Vou travar o banco durante a gravação, para que dois envios ao mesmo tempo não
+  passem os dois pela conferência:
+
+● Update(app\agendamento.py)
+  ⎿  Added 5 lines
+      199          aviso="Esse horário não está mais disponível. Escolha 
+           outro, por favor.",
+      200      )
+      201 
+      202 +    # Ao gravar, trava o banco para escrita até o fim: assim d
+          +uas clientes                                                  
+      203 +    # enviando ao mesmo tempo não conseguem passar as duas pel
+          +a conferência abaixo.                                         
+      204 +    if request.method == "POST":                              
+      205 +        conexao.execute("BEGIN IMMEDIATE")                    
+      206 +                                                              
+      207      # Confere de novo: outra cliente pode ter pegado o horário
+            enquanto esta escolhia.
+      208      if hora not in horarios_livres(conexao, profissional, serv
+           ico, dia):
+      209          conexao.close()
+
+● Agora os templates:
+
+● Bash(cd
+      /c/Users/Luiggi/Documents/agenda-salao-agentica/app/templates/agendamento
+      && rm -f .gitkeep
+      cat > servicos.html <<'EOF'…)
+  ⎿  confirmar.html
+     horarios.html
+     profissionais.html
+     … +2 lines (ctrl+o to expand)
+  ⎿  Deleted app\templates\agendamento\.gitkeep
+  ⎿  Created app\templates\agendamento\confirmar.html +33
+       1 +<!doctype html>                                                
+       2 +<html lang="pt-BR">                                            
+       3 +<head>                                                         
+       4 +    <meta charset="utf-8">                                     
+       5 +    <title>Agendar - seus dados</title>                        
+       6 +</head>                                                        
+       7 +<body>                                                         
+       8 +    <h1>Agendar</h1>                                           
+       9 +    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico
+         +.duracao_minutos }} minutos)</p>                               
+      10 +    <p>Profissional: <strong>{{ profissional.nome }}</strong></
+         +p>                                                             
+      11 +    <p>Dia e horário: <strong>{{ dia.strftime('%d/%m/%Y') }} às
+         + {{ hora }}</strong></p>                                       
+      12 +                                                               
+      13 +    <h2>4. Seus dados</h2>                                     
+      14 +    {% if erro %}                                              
+      15 +    <p><strong>{{ erro }}</strong></p>                         
+      16 +    {% endif %}                                                
+      17 +    <form method="post" action="{{ url_for('agendamento.confirm
+         +ar') }}">                                                      
+      18 +        <input type="hidden" name="servico" value="{{ servico.i
+         +d }}">                                                         
+      19 +        <input type="hidden" name="profissional" value="{{ prof
+         +issional.id }}">                                               
+      20 +        <input type="hidden" name="data" value="{{ dia.isoforma
+         +t() }}">                                                       
+      21 +        <input type="hidden" name="hora" value="{{ hora }}">   
+      22 +        <p>                                                    
+      23 +            <label>Nome: <input type="text" name="nome" value="
+         +{{ nome }}" required></label>                                  
+      24 +        </p>                                                   
+      25 +        <p>                                                    
+      26 +            <label>Telefone (opcional): <input type="tel" name=
+         +"telefone" value="{{ telefone }}"></label>                     
+      27 +        </p>                                                   
+      28 +        <button type="submit">Confirmar agendamento</button>   
+      29 +    </form>                                                    
+      30 +                                                               
+      31 +    <p><a href="{{ url_for('agendamento.escolher_horario', serv
+         +ico=servico.id, profissional=profissional.id, data=dia.isoforma
+         +t()) }}">Escolher outro horário</a></p>                        
+      32 +</body>                                                        
+      33 +</html>                                                        
+  ⎿  Created app\templates\agendamento\horarios.html +47
+       1 +<!doctype html>                                                
+       2 +<html lang="pt-BR">                                            
+       3 +<head>                                                         
+       4 +    <meta charset="utf-8">                                     
+       5 +    <title>Agendar - escolha o dia e o horário</title>         
+       6 +</head>                                                        
+       7 +<body>                                                         
+       8 +    <h1>Agendar</h1>                                           
+       9 +    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico
+         +.duracao_minutos }} minutos)</p>                               
+      10 +    <p>Profissional: <strong>{{ profissional.nome }}</strong></
+         +p>                                                             
+      11 +                                                               
+      12 +    {% if aviso %}                                             
+      13 +    <p><strong>{{ aviso }}</strong></p>                        
+      14 +    {% endif %}                                                
+      15 +                                                               
+      16 +    <h2>3. Escolha o dia</h2>                                  
+      17 +    <form method="get" action="{{ url_for('agendamento.escolher
+         +_horario') }}">                                                
+      18 +        <input type="hidden" name="servico" value="{{ servico.i
+         +d }}">                                                         
+      19 +        <input type="hidden" name="profissional" value="{{ prof
+         +issional.id }}">                                               
+      20 +        <select name="data">                                   
+      21 +            {% for opcao in dias %}                            
+      22 +            <option value="{{ opcao.isoformat() }}" {% if opcao
+         + == dia %}selected{% endif %}>                                 
+      23 +                {{ opcao.strftime('%d/%m/%Y') }} ({{ nomes_dias
+         +[opcao.weekday()] }})                                          
+      24 +            </option>                                          
+      25 +            {% endfor %}                                       
+      26 +        </select>                                              
+      27 +        <button type="submit">Ver horários</button>            
+      28 +    </form>                                                    
+      29 +                                                               
+      30 +    {% if dia %}                                               
+      31 +    <h2>Horários livres em {{ dia.strftime('%d/%m/%Y') }}</h2> 
+      32 +    {% if horarios %}                                          
+      33 +    <ul>                                                       
+      34 +        {% for hora in horarios %}                             
+      35 +        <li>                                                   
+      36 +            <a href="{{ url_for('agendamento.confirmar', servic
+         +o=servico.id, profissional=profissional.id, data=dia.isoformat(
+         +), hora=hora) }}">{{ hora }}</a>                               
+      37 +        </li>                                                  
+      38 +        {% endfor %}                                           
+      39 +    </ul>                                                      
+      40 +    {% else %}                                                 
+     … +7 lines (ctrl+o to expand)
+  ⎿  Created app\templates\agendamento\profissionais.html +24
+       1 +<!doctype html>                                                
+       2 +<html lang="pt-BR">                                            
+       3 +<head>                                                         
+       4 +    <meta charset="utf-8">                                     
+       5 +    <title>Agendar - escolha a profissional</title>            
+       6 +</head>                                                        
+       7 +<body>                                                         
+       8 +    <h1>Agendar</h1>                                           
+       9 +    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico
+         +.duracao_minutos }} minutos)</p>                               
+      10 +    <h2>2. Escolha a profissional</h2>                         
+      11 +    {% if profissionais %}                                     
+      12 +    <ul>                                                       
+      13 +        {% for profissional in profissionais %}                
+      14 +        <li>                                                   
+      15 +            <a href="{{ url_for('agendamento.escolher_horario',
+         + servico=servico.id, profissional=profissional.id) }}">{{ profi
+         +ssional.nome }}</a>                                            
+      16 +        </li>                                                  
+      17 +        {% endfor %}                                           
+      18 +    </ul>                                                      
+      19 +    {% else %}                                                 
+      20 +    <p>Nenhuma profissional faz esse serviço no momento.</p>   
+      21 +    {% endif %}                                                
+      22 +    <p><a href="{{ url_for('agendamento.inicio') }}">Escolher o
+         +utro serviço</a></p>                                           
+      23 +</body>                                                        
+      24 +</html>                                                        
+  ⎿  Created app\templates\agendamento\servicos.html +20
+       1 +<!doctype html>                                                
+       2 +<html lang="pt-BR">                                            
+       3 +<head>                                                         
+       4 +    <meta charset="utf-8">                                     
+       5 +    <title>Agendar - escolha o serviço</title>                 
+       6 +</head>                                                        
+       7 +<body>                                                         
+       8 +    <h1>Agendar</h1>                                           
+       9 +    <h2>1. Escolha o serviço</h2>                              
+      10 +    <ul>                                                       
+      11 +        {% for servico in servicos %}                          
+      12 +        <li>                                                   
+      13 +            <a href="{{ url_for('agendamento.escolher_profissio
+         +nal', servico=servico.id) }}">{{ servico.nome }}</a>           
+      14 +            ({{ servico.duracao_minutos }} minutos)            
+      15 +        </li>                                                  
+      16 +        {% endfor %}                                           
+      17 +    </ul>                                                      
+      18 +    <p><a href="{{ url_for('inicio') }}">Voltar ao início</a></
+         +p>                                                             
+      19 +</body>                                                        
+      20 +</html>                                                        
+  ⎿  … +1 file changed
+     app\templates\agendamento\sucesso.html
+
+● Agora testo o fluxo com o cliente de teste do Flask, usando um banco
+  temporário no scratchpad para não mexer no app/salao.db:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● A tela de agendamento da cliente está pronta. Testei o fluxo completo com o
+  cliente de teste do Flask, num banco temporário com os dados fictícios do
+  projeto. O app/salao.db não foi alterado.
+
+  O fluxo:
+  1. /agendamento/: a cliente escolhe o serviço, que aparece com a duração.
+  2. Profissional: aparecem só as que fazem aquele serviço. Na Manicure, por
+     exemplo, só a Bia.
+  3. Dia e horário: a lista traz os próximos 30 dias, já sem domingo e sem o dia
+     de folga da profissional. Depois de escolher o dia, aparecem os horários
+     livres de 30 em 30 minutos.
+  4. Dados: nome obrigatório e telefone opcional. Ao confirmar, o agendamento é
+     gravado e aparece uma página de confirmação.
+
+  Duas clientes ao mesmo tempo: um horário só aparece se o serviço inteiro
+  couber no expediente sem pegar o almoço e sem se sobrepor a outro agendamento
+  da profissional. Para isso conta a duração do serviço de cada agendamento já
+  marcado. Na hora de gravar, o banco fica travado para escrita e a conta é
+  refeita. Se o horário já tiver sido ocupado, a cliente volta para a escolha de
+  horário com um aviso.
+
+  O que os testes mostraram:
+  - Uma Coloração (120 min) da Marlene marcada às 09:00 bloqueou os horários até
+    11:00. Depois dela, um Corte só aparece a partir das 11:00.
+  - Tentar gravar um Corte às 10:30 nesse mesmo dia volta para a escolha de
+    horário com o aviso.
+  - A Coloração não aparece às 10:30 nem às 11:00, porque passaria pelo almoço.
+  - Enviar sem nome mostra "Informe o seu nome".
+  - Pedir uma profissional que não faz o serviço dá erro 404.
+  - Na segunda, que é a folga da Marlene, não aparece nenhum horário.
+
+  Alterei app/agendamento.py e criei os 5 templates em
+  app/templates/agendamento/: servicos, profissionais, horarios, confirmar e
+  sucesso. Também removi o .gitkeep dessa pasta, que ficou desnecessário. Não
+  criei testes automáticos no projeto. O script que usei está em
+  C:\Users\Luiggi\AppData\Local\Temp\claude\28ef93580b72ef9c\65921539-b7e5-4f04-
+  8e13-84c877eb3a29\scratchpad\teste_fluxo.py, caso queira transformá-lo em
+  teste.
+
+  Não fiz commit. Para ver no navegador, rode flask --app app run e abra
+  http://127.0.0.1:5000/agendamento/.
+
+✻ Worked for 1m 17s · done 9:01 PM
+
+※ recap: Você pediu a tela de agendamento da cliente, e ela está pronta e testada: serviço, profissional, dia, horário e dados, sem duas clientes ao mesmo tempo com a mesma profissional. O próximo passo é você conferir no navegador com `flask --app app run` e decidir se faço o commit. (turn off recaps in /config)
+
+❯ qual comando falhou no inicio da sessao (1 failed) e por que, e seus testes   
+  deixaram algum arquivo dentro da pasta do projeto ?                           
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● O comando que falhou: foi o primeiro da sessão, que listava os arquivos do
+  projeto. Ele terminava com ls tests* para ver se havia uma pasta de testes.
+  Como não existe nenhuma, o ls não achou nada e retornou código 2, e por isso a
+  chamada aparece como falha. As outras partes funcionaram e a listagem de app/
+  saiu inteira. A falha não afetou nada do que veio depois.
+
+  Arquivos deixados pelos testes: nenhum arquivo novo na pasta do projeto. O
+  script e o banco do teste (teste.db) ficaram só no scratchpad, fora do
+  projeto. Houve um efeito colateral pequeno: rodar o Python recompilou
+  app/__pycache__/agendamento.cpython-315.pyc (às 21:01:27). Essa pasta já
+  existia, é gerada automaticamente e o .gitignore já ignora.
+
+  Sobre o app/salao.db: a data de alteração dele é 21:20:19, uns 19 minutos
+  depois do meu teste (às 21:01:27). Não foi o teste: o script apontou o banco
+  para o scratchpad antes de criar a aplicação. Foi alguma outra coisa,
+  provavelmente você rodando a aplicação ou o iniciar-banco. Ele também está no
+  .gitignore.
+
+  No git status aparecem só as alterações do trabalho: app/agendamento.py, os 5
+  templates novos e o .gitkeep removido.
+
+✻ Sautéed for 16s · done 9:28 PM
+
+※ recap: Você pediu a tela de agendamento da cliente, que está pronta e testada num banco temporário, sem nenhum commit ainda. O próximo passo é você conferir no navegador com `flask --app app run` e me dizer se faço o commit. (turn off recaps in /config)
+
+❯ testando apareceu um problema, a bia termina uma manicure as 15:40 e a        
+  proxima cliente so consegue marcar as 16:00, entao ela fica 20 minutos parada 
+  depois de cada atendimento. com marlene também, ela esta livre as 15:40 e o   
+  sistema nao deixa marcar nesse horário, como dá para resolver?                
+
+● Isso acontece porque hoje os horários só podem começar nos pontos fixos de 30
+  em 30 minutos (15:30, 16:00…). Quando um serviço termina fora desses pontos,
+  como os 40 minutos da Manicure, o tempo até o próximo ponto se perde.
+
+  Proposta: manter os horários de 30 em 30 minutos e acrescentar mais alguns
+  pontos de início:
+  - o horário em que termina cada agendamento já marcado daquele dia (15:40, por
+    exemplo);
+  - o fim do almoço, caso ele não caia num ponto de 30 em 30.
+
+  Esses pontos passam pelas mesmas regras de hoje: o serviço tem que caber
+  inteiro, sem pegar o almoço e sem se sobrepor a outra cliente. A lista é
+  ordenada e não repete horários.
+
+  Exemplo com a Bia: uma Manicure às 15:00 termina às 15:40. Os horários
+  oferecidos depois dela passam a ser 15:40, 16:00, 16:30… Se outra cliente
+  marcar 15:40, aparece também o 16:20.
+
+  A mudança fica só na função horarios_livres, em app/agendamento.py, com poucas
+  linhas a mais. Também atualizo o script de teste no scratchpad para conferir
+  esse caso.
+
+  Diminuir o intervalo para 10 minutos também resolveria, mas a lista de
+  horários ficaria longa e cheia de opções quebradas como 09:10 e 09:20. Por
+  isso recomendo a proposta acima.
+
+  Posso seguir?
+
+✻ Cogitated for 11s · done 9:35 PM
+
+❯ antes de seguir, essa proposta resolve tambem o caso da marlene que eu citei? 
+  ela nao tem nenhum atendimento antes das 15:40 naquele dia                    
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Não. Não confirmei isso antes de responder.
+
+  A proposta só cria novos pontos de início onde já existe um agendamento
+  terminando ou onde o almoço termina. Se a Marlene não tem atendimento antes
+  das 15:40, nada termina às 15:40, então esse horário continuaria sem aparecer.
+  Os 15:40 só aparecem com intervalos menores (10 minutos) ou com a cliente
+  digitando um horário livre.
+
+  Uma ressalva sobre o caso. Se a Marlene está livre desde antes das 15:30, o
+  sistema deveria oferecer 15:30, que é um ponto da grade. Quando ela está livre
+  às 15:40, também está livre às 15:30, e o serviço começando às 15:30 termina
+  10 minutos mais cedo. Só vejo um motivo para o 15:30 não aparecer: o dia
+  testado ser hoje e o relógio já ter passado das 15:30. O sistema esconde
+  horários que já passaram, e o próximo ponto seria 16:00.
+
+  Olhei o app/salao.db, só lendo. Hoje ele tem um único agendamento, o da Ana em
+  27/11 às 10:00, então não consegui reproduzir o caso da Marlene.
+
+  Para eu decidir a solução, preciso saber duas coisas:
+  1. No dia que você testou com a Marlene, o 15:30 aparecia na lista? Qual era o
+     serviço e o dia?
+  2. O que você quer para a Marlene: poder marcar exatamente 15:40 mesmo sem
+     nada antes, ou só não perder tempo depois de um atendimento, como no caso
+     da Bia?
+
+  - Se for só o caso da Bia, a proposta anterior resolve.
+  - Se você quer qualquer horário em ponto quebrado, a saída é diminuir o
+    intervalo para 10 minutos, o que deixa a lista de horários mais longa.
+
+✻ Brewed for 19s · done 9:38 PM
+
+※ recap: The client booking screen is ready and tested, and now we're fixing the idle gaps between appointments. Next step: you tell me whether 15:30 showed up for Marlene and whether you want 15:40 even with nothing booked before it.
+
+❯ era sexta, 27/11, escova com a marlene. o 15:30 aparecia na lista, sim.       
+  queremos que a cliente consiga marcar em horário quebrado mesmo sem           
+  atendimento antes, o que você propõe e o que isso muda na tela?               
+
+● Proposta: manter a lista e acrescentar um campo para a cliente digitar outro 
+  horário.
+
+  Na tela de horários (passo 3), depois de escolher o dia:
+  - Continua a lista de horários de 30 em 30 minutos, já com os pontos logo após
+    cada atendimento (o caso da Bia).
+  - Abaixo dela entra uma linha nova mostrando quando a profissional está livre
+    naquele dia. Na sexta 27/11 da Marlene, com nada marcado, seria: "Livre:
+    09:00 às 12:00 e 13:00 às 18:00". Assim a cliente sabe que horário pode
+    digitar.
+  - Também abaixo da lista entra um campo "Outro horário" (um campo de hora do
+    navegador) com um botão "Continuar". Ali a cliente digita 15:40, por
+    exemplo.
+
+  Ao continuar com o horário digitado:
+  - O sistema confere as mesmas regras de sempre: o serviço tem que caber no
+    expediente, não pode pegar o almoço, não pode se sobrepor a outra cliente
+    nem ser num horário que já passou.
+  - Se o horário servir, vai para a tela de nome e telefone como hoje.
+  - Se não servir, a cliente volta para a tela de horários com um aviso. Por
+    exemplo: "A Escova leva 45 minutos e não cabe às 17:30. Escolha outro
+    horário, por favor."
+  - A conferência na hora de gravar continua igual, com o banco travado.
+
+  Minutos aceitos: proponho de 5 em 5 minutos (15:40 sim, 15:42 não), para
+  evitar agendamentos em horários estranhos. Se preferir qualquer minuto, ou de
+  10 em 10, é só ajustar um número.
+
+  No código (só app/agendamento.py e horarios.html):
+  - Uma função nova, cabe_no_horario, confere um horário específico. A lista e o
+    horário digitado passam a usar a mesma regra.
+  - Uma função periodos_livres monta a linha "Livre: …".
+  - A confirmação passa a usar cabe_no_horario, em vez de exigir que o horário
+    esteja na lista.
+
+  Outra opção seria só diminuir o intervalo da lista para 5 ou 10 minutos, mas
+  isso daria uns 50 a 100 horários por dia na tela. Por isso recomendo o campo.
+
+  Posso seguir assim, com intervalo de 5 minutos?
+
+✻ Churned for 16s · done 9:43 PM
+
+❯ pode seguir com intervalo de 5 minutos                                        
+
+  Read 2 files (ctrl+o to expand)
+
+● Vou reescrever agendamento.py, porque a lógica de horários muda de estrutura,
+  e depois ajusto o template:
+● Write(app\agendamento.py)
+  ⎿  Added 114 lines, removed 48 lines
+      11 
+      12  agendamento = Blueprint("agendamento", __name__, url_prefix="/a
+          gendamento")
+      13 
+      14 -INTERVALO_MINUTOS = 30  # os horários começam de 30 em 30 minut
+         -os                                                             
+      15 -DIAS_A_FRENTE = 30      # a cliente pode agendar até 30 dias a 
+         -partir de hoje                                                 
+      14 +INTERVALO_LISTA = 30  # a lista sugere horários de 30 em 30 min
+         +utos                                                           
+      15 +PASSO_MINUTOS = 5     # a cliente pode digitar horários de 5 em
+         + 5 minutos (15:40 sim, 15:42 não)                              
+      16 +DIAS_A_FRENTE = 30    # a cliente pode agendar até 30 dias a pa
+         +rtir de hoje                                                   
+      17 
+      18  NOMES_DIAS = ["segunda", "terça", "quarta", "quinta", "sexta",
+          "sábado", "domingo"]
+      19 
+     ...
+      31      return f"{minutos // 60:02d}:{minutos % 60:02d}"
+      32 
+      33 
+      34 +def ler_hora(texto):                                           
+      35 +    """Converte o horário digitado ("15:40") em minutos. Devolv
+         +e None se for inválido."""                                     
+      36 +    try:                                                       
+      37 +        return para_minutos(datetime.strptime(texto, "%H:%M").s
+         +trftime("%H:%M"))                                              
+      38 +    except (TypeError, ValueError):                            
+      39 +        return None                                            
+      40 +                                                               
+      41 +                                                               
+      42 +def ler_data(texto):                                           
+      43 +    """Converte "2026-11-24" em date. Devolve None se o texto f
+         +or inválido."""                                                
+      44 +    try:                                                       
+      45 +        return datetime.strptime(texto, "%Y-%m-%d").date()     
+      46 +    except (TypeError, ValueError):                            
+      47 +        return None                                            
+      48 +                                                               
+      49 +                                                               
+      50  def se_sobrepoem(inicio_a, fim_a, inicio_b, fim_b):
+      51      """Dois intervalos se sobrepõem quando um começa antes de o
+           outro terminar."""
+      52      return inicio_a < fim_b and inicio_b < fim_a
+     ...
+      74      return profissional
+      75 
+      76 
+      60 -def ler_data(texto):                                           
+      61 -    """Converte "2026-11-24" em date. Devolve None se o texto f
+         -or inválido."""                                                
+      62 -    try:                                                       
+      63 -        return datetime.strptime(texto, "%Y-%m-%d").date()     
+      64 -    except (TypeError, ValueError):                            
+      65 -        return None                                            
+      77 +# ---------- Regras da agenda ----------                       
+      78 
+      67 -                                                               
+      79  def dias_disponiveis(conexao, profissional):
+      80      """Próximos dias em que a profissional trabalha e o salão e
+          stá aberto."""
+      81      fechados = [linha["dia_semana"] for linha in conexao.execut
+          e("SELECT dia_semana FROM dias_fechados")]
+     ...
+      89      return dias
+      90 
+      91 
+      81 -def horarios_livres(conexao, profissional, servico, dia):      
+      82 -    """Horários em que o serviço inteiro cabe na agenda da prof
+         -issional naquele dia.                                          
+      83 -                                                               
+      84 -    O serviço precisa caber dentro do expediente, não pode pega
+         -r o almoço                                                     
+      85 -    e não pode se sobrepor a nenhum agendamento que ela já tem.
+      86 -    """                                                        
+      87 -    if dia not in dias_disponiveis(conexao, profissional):     
+      88 -        return []                                              
+      89 -                                                               
+      90 -    duracao = servico["duracao_minutos"]                       
+      91 -    inicio_trabalho = para_minutos(profissional["inicio_trabalh
+         -o"])                                                           
+      92 -    fim_trabalho = para_minutos(profissional["fim_trabalho"])  
+      93 -                                                               
+      94 -    # Intervalos ocupados: o almoço e os agendamentos já marcad
+         -os.                                                            
+      92 +def intervalos_ocupados(conexao, profissional, dia):           
+      93 +    """Intervalos (início, fim) em minutos em que a profissiona
+         +l não pode atender:                                            
+      94 +    o almoço e os agendamentos já marcados naquele dia, em orde
+         +m."""                                                          
+      95      ocupados = [(para_minutos(profissional["inicio_almoco"]), p
+          ara_minutos(profissional["fim_almoco"]))]
+      96      agendados = conexao.execute(
+      97          "SELECT a.hora_inicio, s.duracao_minutos FROM agendamen
+          tos a"
+     ...
+      102      for agendado in agendados:
+      103          inicio = para_minutos(agendado["hora_inicio"])
+      104          ocupados.append((inicio, inicio + agendado["duracao_mi
+           nutos"]))
+      105 +    return sorted(ocupados)                                   
+      106 
+      106 -    # Se o dia é hoje, não mostra horários que já passaram.   
+      107 +                                                              
+      108 +def primeiro_inicio_possivel(profissional, dia):              
+      109 +    """Início do expediente. Se o dia é hoje, o próximo múltip
+          +lo de 5 minutos depois de agora."""                           
+      110 +    inicio = para_minutos(profissional["inicio_trabalho"])    
+      111      agora = datetime.now()
+      108 -    minimo = inicio_trabalho                                  
+      112      if dia == agora.date():
+      110 -        minimo = max(minimo, agora.hour * 60 + agora.minute + 
+          -1)                                                            
+      113 +        depois_de_agora = agora.hour * 60 + agora.minute + 1  
+      114 +        arredondado = -(-depois_de_agora // PASSO_MINUTOS) * P
+          +ASSO_MINUTOS  # arredonda para cima                           
+      115 +        inicio = max(inicio, arredondado)                     
+      116 +    return inicio                                             
+      117 
+      112 -    livres = []                                               
+      113 -    inicio = inicio_trabalho                                  
+      114 -    while inicio + duracao <= fim_trabalho:                   
+      115 -        fim = inicio + duracao                                
+      116 -        livre = all(not se_sobrepoem(inicio, fim, oc_inicio, o
+          -c_fim) for oc_inicio, oc_fim in ocupados)                     
+      117 -        if inicio >= minimo and livre:                        
+      118 -            livres.append(para_hora(inicio))                  
+      119 -        inicio += INTERVALO_MINUTOS                           
+      120 -    return livres                                             
+      118 
+      119 +def cabe_no_horario(conexao, profissional, servico, dia, inici
+          +o):                                                           
+      120 +    """Diz se o serviço inteiro pode começar nesse horário (em
+          + minutos) naquele dia.                                        
+      121 
+      122 +    É a regra principal: o serviço precisa caber no expediente
+          +, não pode pegar                                              
+      123 +    o almoço e não pode se sobrepor a nenhum agendamento da pr
+          +ofissional.                                                   
+      124 +    """                                                       
+      125 +    if dia not in dias_disponiveis(conexao, profissional):    
+      126 +        return False                                          
+      127 +    fim = inicio + servico["duracao_minutos"]                 
+      128 +    if inicio < primeiro_inicio_possivel(profissional, dia):  
+      129 +        return False                                          
+      130 +    if fim > para_minutos(profissional["fim_trabalho"]):      
+      131 +        return False                                          
+      132 +    for ocupado_inicio, ocupado_fim in intervalos_ocupados(con
+          +exao, profissional, dia):                                     
+      133 +        if se_sobrepoem(inicio, fim, ocupado_inicio, ocupado_f
+          +im):                                                          
+      134 +            return False                                      
+      135 +    return True                                               
+      136 +                                                              
+      137 +                                                              
+      138 +def horarios_livres(conexao, profissional, servico, dia):     
+      139 +    """Horários sugeridos na lista: de 30 em 30 minutos e tamb
+          +ém logo depois                                                
+      140 +    de cada intervalo ocupado (fim do almoço e fim de cada ate
+          +ndimento),                                                    
+      141 +    para a profissional não ficar parada esperando o próximo h
+          +orário redondo."""                                            
+      142 +    candidatos = set(range(                                   
+      143 +        para_minutos(profissional["inicio_trabalho"]),        
+      144 +        para_minutos(profissional["fim_trabalho"]),           
+      145 +        INTERVALO_LISTA,                                      
+      146 +    ))                                                        
+      147 +    for _, ocupado_fim in intervalos_ocupados(conexao, profiss
+          +ional, dia):                                                  
+      148 +        candidatos.add(ocupado_fim)                           
+      149 +                                                              
+      150 +    return [                                                  
+      151 +        para_hora(inicio)                                     
+      152 +        for inicio in sorted(candidatos)                      
+      153 +        if cabe_no_horario(conexao, profissional, servico, dia
+          +, inicio)                                                     
+      154 +    ]                                                         
+      155 +                                                              
+      156 +                                                              
+      157 +def periodos_livres(conexao, profissional, dia):              
+      158 +    """Períodos do dia em que a profissional está livre, como 
+          +[("09:00", "12:00"), ...]."""                                 
+      159 +    if dia not in dias_disponiveis(conexao, profissional):    
+      160 +        return []                                             
+      161 +    fim_trabalho = para_minutos(profissional["fim_trabalho"]) 
+      162 +    atual = primeiro_inicio_possivel(profissional, dia)       
+      163 +    periodos = []                                             
+      164 +    for ocupado_inicio, ocupado_fim in intervalos_ocupados(con
+          +exao, profissional, dia):                                     
+      165 +        if ocupado_inicio > atual:                            
+      166 +            periodos.append((atual, min(ocupado_inicio, fim_tr
+          +abalho)))                                                     
+      167 +        atual = max(atual, ocupado_fim)                       
+      168 +    if atual < fim_trabalho:                                  
+      169 +        periodos.append((atual, fim_trabalho))                
+      170 +    return [(para_hora(inicio), para_hora(fim)) for inicio, fi
+          +m in periodos if inicio < fim]                                
+      171 +                                                              
+      172 +                                                              
+      173  # ---------- Páginas ----------
+      174 
+      175  @agendamento.route("/")
+     ...
+      201 
+      202  @agendamento.route("/horario")
+      203  def escolher_horario():
+      154 -    """Passo 3: a cliente escolhe o dia e depois um horário li
+          -vre."""                                                       
+      204 +    """Passo 3: a cliente escolhe o dia e depois um horário da
+          + lista ou digita outro."""                                    
+      205      servico_id = request.args.get("servico", type=int)
+      206      profissional_id = request.args.get("profissional", type=in
+           t)
+      207      dia = ler_data(request.args.get("data"))
+     ...
+      211      profissional = buscar_profissional_do_servico(conexao, pro
+           fissional_id, servico_id)
+      212      dias = dias_disponiveis(conexao, profissional)
+      213      horarios = horarios_livres(conexao, profissional, servico,
+            dia) if dia else []
+      214 +    periodos = periodos_livres(conexao, profissional, dia) if 
+          +dia else []                                                   
+      215      conexao.close()
+      216 
+      217      return render_template(
+     ...
+      221          dias=dias,
+      222          dia=dia,
+      223          horarios=horarios,
+      224 +        periodos=periodos,                                    
+      225 +        passo_minutos=PASSO_MINUTOS,                          
+      226          nomes_dias=NOMES_DIAS,
+      227          aviso=request.args.get("aviso"),
+      228      )
+     ...
+      235      servico_id = dados.get("servico", type=int)
+      236      profissional_id = dados.get("profissional", type=int)
+      237      dia = ler_data(dados.get("data"))
+      185 -    hora = dados.get("hora", "")                              
+      238 +    inicio = ler_hora(dados.get("hora"))                      
+      239 
+      240      conexao = banco.conectar()
+      241      servico = buscar_servico(conexao, servico_id)
+     ...
+      244          conexao.close()
+      245          abort(400)
+      246 
+      194 -    voltar_para_horarios = url_for(                           
+      195 -        "agendamento.escolher_horario",                       
+      196 -        servico=servico_id,                                   
+      197 -        profissional=profissional_id,                         
+      198 -        data=dia.isoformat(),                                 
+      199 -        aviso="Esse horário não está mais disponível. Escolha 
+          -outro, por favor.",                                           
+      200 -    )                                                         
+      247 +    def voltar_para_horarios(aviso):                          
+      248 +        conexao.close()                                       
+      249 +        return redirect(url_for(                              
+      250 +            "agendamento.escolher_horario",                   
+      251 +            servico=servico_id,                               
+      252 +            profissional=profissional_id,                     
+      253 +            data=dia.isoformat(),                             
+      254 +            aviso=aviso,                                      
+      255 +        ))                                                    
+      256 
+      257 +    if inicio is None or inicio % PASSO_MINUTOS != 0:         
+      258 +        return voltar_para_horarios(                          
+      259 +            f"Digite um horário de {PASSO_MINUTOS} em {PASSO_M
+          +INUTOS} minutos (por exemplo, 15:40)."                        
+      260 +        )                                                     
+      261 +    hora = para_hora(inicio)                                  
+      262 +                                                              
+      263      # Ao gravar, trava o banco para escrita até o fim: assim d
+           uas clientes
+      264      # enviando ao mesmo tempo não conseguem passar as duas pel
+           a conferência abaixo.
+      265      if request.method == "POST":
+      266          conexao.execute("BEGIN IMMEDIATE")
+      267 
+      207 -    # Confere de novo: outra cliente pode ter pegado o horário
+          - enquanto esta escolhia.                                      
+      208 -    if hora not in horarios_livres(conexao, profissional, serv
+          -ico, dia):                                                    
+      209 -        conexao.close()                                       
+      210 -        return redirect(voltar_para_horarios)                 
+      268 +    # Confere sempre: o horário pode ter sido digitado, ou out
+          +ra cliente                                                    
+      269 +    # pode ter pegado o horário enquanto esta escolhia.       
+      270 +    if not cabe_no_horario(conexao, profissional, servico, dia
+          +, inicio):                                                    
+      271 +        if request.method == "POST":                          
+      272 +            return voltar_para_horarios("Esse horário não está
+          + mais disponível. Escolha outro, por favor.")                 
+      273 +        return voltar_para_horarios(                          
+      274 +            f"{servico['nome']} leva {servico['duracao_minutos
+          +']} minutos e não cabe às {hora}"                             
+      275 +            f" na agenda de {profissional['nome']}. Veja os pe
+          +ríodos livres e escolha outro horário."                       
+      276 +        )                                                     
+      277 
+      278      erro = None
+      279      if request.method == "POST":
+
+● Update(app\templates\agendamento\horarios.html)
+  ⎿  Added 19 lines, removed 1 line
+      38          {% endfor %}
+      39      </ul>
+      40      {% else %}
+      41 -    <p>Não há horários livres nesse dia. Escolha outro dia, por
+         - favor.</p>                                                    
+      41 +    <p>Não há horários livres na lista para esse dia.</p>      
+      42      {% endif %}
+      43 +                                                               
+      44 +    {% if periodos %}                                          
+      45 +    <p>                                                        
+      46 +        {{ profissional.nome }} está livre:                    
+      47 +        {% for inicio, fim in periodos %}{{ inicio }} às {{ fim
+         + }}{% if not loop.last %}, {% endif %}{% endfor %}.            
+      48 +        Lembre que {{ servico.nome }} leva {{ servico.duracao_m
+         +inutos }} minutos.                                             
+      49 +    </p>                                                       
+      50 +                                                               
+      51 +    <form method="get" action="{{ url_for('agendamento.confirma
+         +r') }}">                                                       
+      52 +        <input type="hidden" name="servico" value="{{ servico.i
+         +d }}">                                                         
+      53 +        <input type="hidden" name="profissional" value="{{ prof
+         +issional.id }}">                                               
+      54 +        <input type="hidden" name="data" value="{{ dia.isoforma
+         +t() }}">                                                       
+      55 +        <label>Outro horário: <input type="time" name="hora" st
+         +ep="{{ passo_minutos * 60 }}" required></label>                
+      56 +        <button type="submit">Continuar</button>               
+      57 +    </form>                                                    
+      58 +    {% else %}                                                 
+      59 +    <p>{{ profissional.nome }} não tem horário livre nesse dia.
+         + Escolha outro dia, por favor.</p>                             
+      60      {% endif %}
+      61 +    {% endif %}                                                
+      62 
+      63      <p><a href="{{ url_for('agendamento.escolher_profissional',
+           servico=servico.id) }}">Escolher outra profissional</a></p>
+      64  </body>
+
+● Agora atualizo o script de teste com os casos novos e rodo de novo, também no
+  banco temporário:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Pronto. Agora a cliente consegue marcar em horário quebrado, de 5 em 5
+  minutos, mesmo sem atendimento antes, e o caso da Bia também está resolvido.
+  Rodei os testes de novo no banco temporário do scratchpad e todos passaram; o
+  app/salao.db não foi tocado.
+
+  O que muda na tela de horários, depois de escolher o dia:
+  - A lista continua de 30 em 30 minutos e agora inclui também o horário logo
+    após cada atendimento.
+  - Abaixo dela aparece quando a profissional está livre, por exemplo: "Marlene
+    está livre: 09:00 às 12:00, 13:00 às 18:00. Lembre que Escova leva 45
+    minutos."
+  - Também abaixo da lista há o campo "Outro horário" com o botão "Continuar".
+    Se o horário servir, a cliente vai para a tela de nome e telefone. Se não
+    servir, volta com um aviso como "Escova leva 45 minutos e não cabe às 17:30
+    na agenda de Marlene…".
+
+  O que os testes mostraram (numa sexta, como no seu teste):
+  - Marlene: uma Escova digitada às 15:40 foi aceita e gravada. Depois disso,
+    ela aparece livre "13:00 às 15:40, 16:25 às 18:00" e o 16:25 entra na lista.
+  - Bia: com uma Manicure às 15:00, o 15:40 aparece na lista.
+  - Recusados com aviso:
+    - 15:42, porque não é de 5 em 5 minutos;
+    - 16:00, porque se sobrepõe à Escova das 15:40;
+    - 11:30, porque pegaria o almoço;
+    - 17:30, porque passaria do fim do expediente.
+  - Se duas clientes gravam o mesmo horário, a segunda ainda volta com "Esse
+    horário não está mais disponível".
+
+  No código: a regra que confere se um horário serve agora fica numa função só,
+  cabe_no_horario, usada pela lista, pelo horário digitado e pela gravação. A
+  função nova periodos_livres monta a linha "está livre". Só mudaram
+  app/agendamento.py e horarios.html.
+
+  Há um detalhe visual: a lista pode mostrar dois horários próximos, como 16:25
+  e 16:30. Os dois são válidos. Se incomodar, dá para tirar da lista o horário
+  redondo que fica a menos de 30 minutos de um horário pós-atendimento.
+
+  Não fiz commit.
+
+✻ Brewed for 1m 23s · done 9:46 PM
+
+※ recap: A tela de agendamento da cliente está pronta e testada, agora aceitando horários quebrados de 5 em 5 minutos, como 15:40. Falta você testar no navegador e decidir se faço o commit.
