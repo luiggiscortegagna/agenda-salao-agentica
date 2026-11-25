@@ -42,3 +42,9 @@
 - Qual regra ou combinação acho que ele vai errar: horários quebrados, tipo 15:40, que dependem de quanto dura o serviço anterior, acho que vai oferecer horários em intervalos fixos. E o encaixe do caso 9 acho que ele confere só se o começo tá livre, não se o serviço cabe inteiro no espaço
 - Dos casos que a Gabrieli escreveu, quantos acho que passam de primeira: 7 de 9
 - De 0 a 10, quanto confio que o agente acerta as regras desta etapa: 7
+
+### Correção dos casos 6 e 7 (previsão escrita em 2026-11-24 21:32)
+- O que decidimos: corrigir. Gabrieli tem a expectativa de que o próximo horário comece quando o atendimento anterior termina.
+- Acho que o agente resolve de primeira: sim
+- Acho que a correção vai quebrar algum caso que passava: não. A conta de sobreposição passou nos casos 8 e 9, então acho que ele só muda quais horários aparecem na lista. O caso que mais pode mudar é o 1, se 10:15 passar a aparecer.
+- Tempo que acho que vai levar: 25 minutos, contando rodar os nove casos de novo
