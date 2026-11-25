@@ -1,0 +1,974 @@
+# Sessão E2 - gabrieli
+
+Exportada do Claude Code (modelo claude-opus-5-5). Avisos internos do sistema foram removidos.
+
+## Usuária
+
+Leia o CLAUDE.md. Agora quero que faça a área da profissional, em app/profissional.py e app/templates/profissional. A profissional escolhe o próprio nome, vê e pode alterar o horário de trabalho, o intervalo de almoço e o dia de folga dela, e ve a agenda do dia com as clientes marcadas
+
+## Claude
+
+Vou olhar o código existente antes de propor (sem tocar em registro/, artigos/ nem proposta.md).
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "ls && find app -type f | grep -v __pycache__ && cat app/*.py && for f in app/templates/*.html app/templates/*/*.html; do echo \"== $f\"; cat \"$f\"; done 2>/dev/null; ls *.py *.txt 2>/dev/null",
+  "description": "List project files and read app code"
+}
+```
+
+### Resultado
+
+```
+Exit code 2
+app
+apresentacao
+artigos
+CLAUDE.md
+proposta.md
+README.md
+registro
+requirements.txt
+app/agendamento.py
+app/banco.py
+app/profissional.py
+app/salao.db
+app/templates/agendamento/confirmar.html
+app/templates/agendamento/horarios.html
+app/templates/agendamento/profissionais.html
+app/templates/agendamento/servicos.html
+app/templates/agendamento/sucesso.html
+app/templates/inicio.html
+app/templates/profissional/.gitkeep
+app/__init__.py
+"""Cria a aplicação Flask da agenda do salão."""
+
+from flask import Flask, render_template
+
+from app import banco
+from app.agendamento import agendamento
+from app.profissional import profissional
+
+
+def create_app():
+    aplicacao = Flask(__name__)
+
+    banco.criar_banco_se_nao_existir()
+    aplicacao.cli.add_command(banco.comando_iniciar_banco)
+
+    aplicacao.register_blueprint(agendamento)
+    aplicacao.register_blueprint(profissional)
+
+    @aplicacao.route("/")
+    def inicio():
+        return render_template("inicio.html")
+
+    return aplicacao
+"""Agendamento feito pela cliente. As páginas ficam em templates/agendamento/.
+
+Passos: serviço -> profissional -> dia e horário -> nome e telefone -> confirmado.
+"""
+
+from datetime import date, datetime, timedelta
+
+from flask import Blueprint, abort, redirect, render_template, request, url_for
+
+from app import banco
+
+agendamento = Blueprint("agendamento", __name__, url_prefix="/agendamento")
+
+INTERVALO_LISTA = 30  # a lista sugere horários de 30 em 30 minutos
+PASSO_MINUTOS = 5     # a cliente pode digitar horários de 5 em 5 minutos (15:40 sim, 15:42 não)
+DIAS_A_FRENTE = 30    # a cliente pode agendar até 30 dias a partir de hoje
+
+NOMES_DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
+
+# ---------- Funções de apoio ----------
+
+def para_minutos(hora):
+    """Converte "09:30" em 570 (minutos desde a meia-noite)."""
+    horas, minutos = hora.split(":")
+    return int(horas) * 60 + int(minutos)
+
+
+def para_hora(minutos):
+    """Converte 570 em "09:30"."""
+    return f"{minutos // 60:02d}:{minutos % 60:02d}"
+
+
+def ler_hora(texto):
+    """Converte o horário digitado ("15:40") em minutos. Devolve None se for inválido."""
+    try:
+        return para_minutos(datetime.strptime(texto, "%H:%M").strftime("%H:%M"))
+    except (TypeError, ValueError):
+        return None
+
+
+def ler_data(texto):
+    """Converte "2026-11-24" em date. Devolve None se o texto for inválido."""
+    try:
+        return datetime.strptime(texto, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+
+
+def se_sobrepoem(inicio_a, fim_a, inicio_b, fim_b):
+    """Dois intervalos se sobrepõem quando um começa antes de o outro terminar."""
+    return inicio_a < fim_b and inicio_b < fim_a
+
+
+def buscar_servico(conexao, servico_id):
+    servico = conexao.execute(
+        "SELECT * FROM servicos WHERE id = ?", (servico_id,)
+    ).fetchone()
+    if servico is None:
+        abort(404)
+    return servico
+
+
+def buscar_profissional_do_servico(conexao, profissional_id, servico_id):
+    """Busca a profissional, mas só se ela fizer o serviço escolhido."""
+    profissional = conexao.execute(
+        "SELECT p.* FROM profissionais p"
+        " JOIN profissional_servico ps ON ps.profissional_id = p.id"
+        " WHERE p.id = ? AND ps.servico_id = ?",
+        (profissional_id, servico_id),
+    ).fetchone()
+    if profissional is None:
+        abort(404)
+    return profissional
+
+
+# ---------- Regras da agenda ----------
+
+def dias_disponiveis(conexao, profissional):
+    """Próximos dias em que a profissional trabalha e o salão está aberto."""
+    fechados = [linha["dia_semana"] for linha in conexao.execute("SELECT dia_semana FROM dias_fechados")]
+    hoje = date.today()
+    dias = []
+    for i in range(DIAS_A_FRENTE + 1):
+        dia = hoje + timedelta(days=i)
+        if dia.weekday() in fechados or dia.weekday() == profissional["dia_folga"]:
+            continue
+        dias.append(dia)
+    return dias
+
+
+def intervalos_ocupados(conexao, profissional, dia):
+    """Intervalos (início, fim) em minutos em que a profissional não pode atender:
+    o almoço e os agendamentos já marcados naquele dia, em ordem."""
+    ocupados = [(para_minutos(profissional["inicio_almoco"]), para_minutos(profissional["fim_almoco"]))]
+    agendados = conexao.execute(
+        "SELECT a.hora_inicio, s.duracao_minutos FROM agendamentos a"
+        " JOIN servicos s ON s.id = a.servico_id"
+        " WHERE a.profissional_id = ? AND a.data = ?",
+        (profissional["id"], dia.isoformat()),
+    ).fetchall()
+    for agendado in agendados:
+        inicio = para_minutos(agendado["hora_inicio"])
+        ocupados.append((inicio, inicio + agendado["duracao_minutos"]))
+    return sorted(ocupados)
+
+
+def primeiro_inicio_possivel(profissional, dia):
+    """Início do expediente. Se o dia é hoje, o próximo múltiplo de 5 minutos depois de agora."""
+    inicio 
+
+... [13988 characters truncated] ...
+
+" name="telefone" value="{{ telefone }}"></label>
+        </p>
+        <button type="submit">Confirmar agendamento</button>
+    </form>
+
+    <p><a href="{{ url_for('agendamento.escolher_horario', servico=servico.id, profissional=profissional.id, data=dia.isoformat()) }}">Escolher outro horário</a></p>
+</body>
+</html>
+== app/templates/agendamento/horarios.html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - escolha o dia e o horário</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico.duracao_minutos }} minutos)</p>
+    <p>Profissional: <strong>{{ profissional.nome }}</strong></p>
+
+    {% if aviso %}
+    <p><strong>{{ aviso }}</strong></p>
+    {% endif %}
+
+    <h2>3. Escolha o dia</h2>
+    <form method="get" action="{{ url_for('agendamento.escolher_horario') }}">
+        <input type="hidden" name="servico" value="{{ servico.id }}">
+        <input type="hidden" name="profissional" value="{{ profissional.id }}">
+        <select name="data">
+            {% for opcao in dias %}
+            <option value="{{ opcao.isoformat() }}" {% if opcao == dia %}selected{% endif %}>
+                {{ opcao.strftime('%d/%m/%Y') }} ({{ nomes_dias[opcao.weekday()] }})
+            </option>
+            {% endfor %}
+        </select>
+        <button type="submit">Ver horários</button>
+    </form>
+
+    {% if dia %}
+    <h2>Horários livres em {{ dia.strftime('%d/%m/%Y') }}</h2>
+    {% if horarios %}
+    <ul>
+        {% for hora in horarios %}
+        <li>
+            <a href="{{ url_for('agendamento.confirmar', servico=servico.id, profissional=profissional.id, data=dia.isoformat(), hora=hora) }}">{{ hora }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Não há horários livres na lista para esse dia.</p>
+    {% endif %}
+
+    {% if periodos %}
+    <p>
+        {{ profissional.nome }} está livre:
+        {% for inicio, fim in periodos %}{{ inicio }} às {{ fim }}{% if not loop.last %}, {% endif %}{% endfor %}.
+        Lembre que {{ servico.nome }} leva {{ servico.duracao_minutos }} minutos.
+    </p>
+
+    <form method="get" action="{{ url_for('agendamento.confirmar') }}">
+        <input type="hidden" name="servico" value="{{ servico.id }}">
+        <input type="hidden" name="profissional" value="{{ profissional.id }}">
+        <input type="hidden" name="data" value="{{ dia.isoformat() }}">
+        <label>Outro horário: <input type="time" name="hora" step="{{ passo_minutos * 60 }}" required></label>
+        <button type="submit">Continuar</button>
+    </form>
+    {% else %}
+    <p>{{ profissional.nome }} não tem horário livre nesse dia. Escolha outro dia, por favor.</p>
+    {% endif %}
+    {% endif %}
+
+    <p><a href="{{ url_for('agendamento.escolher_profissional', servico=servico.id) }}">Escolher outra profissional</a></p>
+</body>
+</html>
+== app/templates/agendamento/profissionais.html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - escolha a profissional</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <p>Serviço: <strong>{{ servico.nome }}</strong> ({{ servico.duracao_minutos }} minutos)</p>
+    <h2>2. Escolha a profissional</h2>
+    {% if profissionais %}
+    <ul>
+        {% for profissional in profissionais %}
+        <li>
+            <a href="{{ url_for('agendamento.escolher_horario', servico=servico.id, profissional=profissional.id) }}">{{ profissional.nome }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Nenhuma profissional faz esse serviço no momento.</p>
+    {% endif %}
+    <p><a href="{{ url_for('agendamento.inicio') }}">Escolher outro serviço</a></p>
+</body>
+</html>
+== app/templates/agendamento/servicos.html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendar - escolha o serviço</title>
+</head>
+<body>
+    <h1>Agendar</h1>
+    <h2>1. Escolha o serviço</h2>
+    <ul>
+        {% for servico in servicos %}
+        <li>
+            <a href="{{ url_for('agendamento.escolher_profissional', servico=servico.id) }}">{{ servico.nome }}</a>
+            ({{ servico.duracao_minutos }} minutos)
+        </li>
+        {% endfor %}
+    </ul>
+    <p><a href="{{ url_for('inicio') }}">Voltar ao início</a></p>
+</body>
+</html>
+== app/templates/agendamento/sucesso.html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agendamento confirmado</title>
+</head>
+<body>
+    <h1>Agendamento confirmado!</h1>
+    <p>{{ nome }}, seu horário está marcado:</p>
+    <ul>
+        <li>Serviço: {{ servico.nome }} ({{ servico.duracao_minutos }} minutos)</li>
+        <li>Profissional: {{ profissional.nome }}</li>
+        <li>Dia: {{ dia.strftime('%d/%m/%Y') }} às {{ hora }}</li>
+    </ul>
+    <p><a href="{{ url_for('inicio') }}">Voltar ao início</a></p>
+</body>
+</html>
+requirements.txt
+```
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "cat app/profissional.py app/banco.py app/templates/inicio.html README.md; sed -n 120,400p app/agendamento.py",
+  "description": "Read remaining app files"
+}
+```
+
+### Resultado
+
+```
+"""Área da profissional. As páginas ficam em templates/profissional/."""
+
+from flask import Blueprint
+
+profissional = Blueprint("profissional", __name__, url_prefix="/profissional")
+
+
+@profissional.route("/")
+def inicio():
+    return "Área da profissional: em construção."
+"""Banco de dados SQLite do salão: conexão, criação das tabelas e dados fictícios."""
+
+import os
+import sqlite3
+
+import click
+
+CAMINHO_BANCO = os.path.join(os.path.dirname(__file__), "salao.db")
+
+# Dias da semana como no weekday() do Python: 0 = segunda ... 6 = domingo.
+SEGUNDA, TERCA, QUARTA, QUINTA, SEXTA, SABADO, DOMINGO = range(7)
+
+TABELAS = """
+CREATE TABLE profissionais (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL,
+    inicio_trabalho TEXT NOT NULL,
+    fim_trabalho TEXT NOT NULL,
+    inicio_almoco TEXT NOT NULL,
+    fim_almoco TEXT NOT NULL,
+    dia_folga INTEGER NOT NULL
+);
+
+CREATE TABLE servicos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL,
+    duracao_minutos INTEGER NOT NULL
+);
+
+CREATE TABLE profissional_servico (
+    profissional_id INTEGER NOT NULL REFERENCES profissionais(id),
+    servico_id INTEGER NOT NULL REFERENCES servicos(id),
+    PRIMARY KEY (profissional_id, servico_id)
+);
+
+CREATE TABLE agendamentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profissional_id INTEGER NOT NULL REFERENCES profissionais(id),
+    servico_id INTEGER NOT NULL REFERENCES servicos(id),
+    nome_cliente TEXT NOT NULL,
+    telefone_cliente TEXT,
+    data TEXT NOT NULL,
+    hora_inicio TEXT NOT NULL
+);
+
+CREATE TABLE dias_fechados (
+    dia_semana INTEGER PRIMARY KEY
+);
+"""
+
+# Dados fictícios.
+SERVICOS = [
+    ("Corte", 30),
+    ("Escova", 45),
+    ("Manicure", 40),
+    ("Coloração", 120),
+]
+
+# nome, início, fim, início do almoço, fim do almoço, folga, serviços
+PROFISSIONAIS = [
+    ("Marlene", "09:00", "18:00", "12:00", "13:00", SEGUNDA, ["Corte", "Escova", "Coloração"]),
+    ("Carla", "09:00", "18:00", "12:00", "13:00", QUARTA, ["Corte", "Escova", "Coloração"]),
+    ("Ana", "10:00", "19:00", "13:00", "14:00", TERCA, ["Corte", "Escova"]),
+    ("Bia", "08:00", "17:00", "12:00", "13:00", QUINTA, ["Manicure"]),
+]
+
+DIAS_FECHADOS = [DOMINGO]
+
+
+def conectar():
+    """Abre uma conexão com o banco. As linhas podem ser lidas pelo nome da coluna."""
+    conexao = sqlite3.connect(CAMINHO_BANCO)
+    conexao.row_factory = sqlite3.Row
+    conexao.execute("PRAGMA foreign_keys = ON")
+    return conexao
+
+
+def recriar_banco():
+    """Apaga todas as tabelas, cria de novo e cadastra os dados fictícios."""
+    conexao = conectar()
+    conexao.executescript("""
+        DROP TABLE IF EXISTS agendamentos;
+        DROP TABLE IF EXISTS profissional_servico;
+        DROP TABLE IF EXISTS servicos;
+        DROP TABLE IF EXISTS profissionais;
+        DROP TABLE IF EXISTS dias_fechados;
+    """)
+    conexao.executescript(TABELAS)
+
+    id_do_servico = {}
+    for nome, duracao in SERVICOS:
+        cursor = conexao.execute(
+            "INSERT INTO servicos (nome, duracao_minutos) VALUES (?, ?)",
+            (nome, duracao),
+        )
+        id_do_servico[nome] = cursor.lastrowid
+
+    for nome, inicio, fim, inicio_almoco, fim_almoco, folga, servicos in PROFISSIONAIS:
+        cursor = conexao.execute(
+            "INSERT INTO profissionais"
+            " (nome, inicio_trabalho, fim_trabalho, inicio_almoco, fim_almoco, dia_folga)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (nome, inicio, fim, inicio_almoco, fim_almoco, folga),
+        )
+        id_profissional = cursor.lastrowid
+        for servico in servicos:
+            conexao.execute(
+                "INSERT INTO profissional_servico (profissional_id, servico_id) VALUES (?, ?)",
+                (id_profissional, id_do_servico[servico]),
+            )
+
+    for dia in DIAS_FECHADOS:
+        conexao.execute("INSERT INTO dias_fechados (dia_semana) VALUES (?)", (dia,))
+
+    conexao.commit()
+    conexao.close()
+
+
+def criar_banco_se_nao_existir():
+    """Na primeira vez que a aplicação sobe, cria o banco. Depois disso não mexe em nada."""
+    if not os.path.exists(CAMINHO_BANCO):
+        recriar_banco()
+
+
+@click.command("iniciar-banco")
+def comando_iniciar_banco():
+    """Apaga e recria o banco com os dados fictícios (todos os agendamentos somem)."""
+    recriar_banco()
+    click.echo("Banco recriado com os dados fictícios.")
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Agenda do salão</title>
+</head>
+<body>
+    <h1>Agenda do salão</h1>
+    <ul>
+        <li><a href="{{ url_for('agendamento.inicio') }}">Quero agendar</a></li>
+        <li><a href="{{ url_for('profissional.inicio') }}">Sou profissional</a></li>
+    </ul>
+</body>
+</html>
+# agenda-salao-agentica
+
+Sistema web pequeno de agenda para um salão de beleza com quatro profissionais.
+Feito com Python 3, Flask e SQLite.
+
+## Como rodar
+
+No terminal, dentro da pasta do projeto:
+
+'''
+python -m venv .venv
+'''
+
+Ative o ambiente virtual:
+
+- Windows (PowerShell): `.venv\Scripts\Activate.ps1`
+- Linux/macOS: `source .venv/bin/activate`
+
+Instale as dependências e suba a aplicação:
+
+'''
+pip install -r requirements.txt
+flask --app app run
+'''
+
+Abra http://127.0.0.1:5000 no navegador.
+
+Na primeira vez que a aplicação sobe, o banco `app/salao.db` é criado sozinho,
+já com os dados fictícios (profissionais, serviços e horários). Se o arquivo já
+existir, nada é alterado.
+
+## Zerar o banco
+
+Para voltar o banco ao estado inicial durante os testes:
+
+'''
+flask --app app iniciar-banco
+'''
+
+O comando apaga todas as tabelas, cria de novo e cadastra os dados fictícios.
+**Atenção: todos os agendamentos são apagados.**
+    """Diz se o serviço inteiro pode começar nesse horário (em minutos) naquele dia.
+
+    É a regra principal: o serviço precisa caber no expediente, não pode pegar
+    o almoço e não pode se sobrepor a nenhum agendamento da profissional.
+    """
+    if dia not in dias_disponiveis(conexao, profissional):
+        return False
+    fim = inicio + servico["duracao_minutos"]
+    if inicio < primeiro_inicio_possivel(profissional, dia):
+        return False
+    if fim > para_minutos(profissional["fim_trabalho"]):
+        return False
+    for ocupado_inicio, ocupado_fim in intervalos_ocupados(conexao, profissional, dia):
+        if se_sobrepoem(inicio, fim, ocupado_inicio, ocupado_fim):
+            return False
+    return True
+
+
+def horarios_livres(conexao, profissional, servico, dia):
+    """Horários sugeridos na lista: de 30 em 30 minutos e também logo depois
+    de cada intervalo ocupado (fim do almoço e fim de cada atendimento),
+    para a profissional não ficar parada esperando o próximo horário redondo."""
+    candidatos = set(range(
+        para_minutos(profissional["inicio_trabalho"]),
+        para_minutos(profissional["fim_trabalho"]),
+        INTERVALO_LISTA,
+    ))
+    for _, ocupado_fim in intervalos_ocupados(conexao, profissional, dia):
+        candidatos.add(ocupado_fim)
+
+    return [
+        para_hora(inicio)
+        for inicio in sorted(candidatos)
+        if cabe_no_horario(conexao, profissional, servico, dia, inicio)
+    ]
+
+
+def periodos_livres(conexao, profissional, dia):
+    """Períodos do dia em que a profissional está livre, como [("09:00", "12:00"), ...]."""
+    if dia not in dias_disponiveis(conexao, profissional):
+        return []
+    fim_trabalho = para_minutos(profissional["fim_trabalho"])
+    atual = primeiro_inicio_possivel(profissional, dia)
+    periodos = []
+    for ocupado_inicio, ocupado_fim in intervalos_ocupados(conexao, profissional, dia):
+        if ocupado_inicio > atual:
+            periodos.append((atual, min(ocupado_inicio, fim_trabalho)))
+        atual = max(atual, ocupado_fim)
+    if atual < fim_trabalho:
+        periodos.append((atual, fim_trabalho))
+    return [(para_hora(inicio), para_hora(fim)) for inicio, fim in periodos if inicio < fim]
+
+
+# ---------- Páginas ----------
+
+@agendamento.route("/")
+def inicio():
+    """Passo 1: a cliente escolhe o serviço."""
+    conexao = banco.conectar()
+    servicos = conexao.execute("SELECT * FROM servicos ORDER BY nome").fetchall()
+    conexao.close()
+    return render_template("agendamento/servicos.html", servicos=servicos)
+
+
+@agendamento.route("/profissional")
+def escolher_profissional():
+    """Passo 2: a cliente escolhe uma profissional que faz o serviço."""
+    servico_id = request.args.get("servico", type=int)
+    conexao = banco.conectar()
+    servico = buscar_servico(conexao, servico_id)
+    profissionais = conexao.execute(
+        "SELECT p.* FROM profissionais p"
+        " JOIN profissional_servico ps ON ps.profissional_id = p.id"
+        " WHERE ps.servico_id = ? ORDER BY p.nome",
+        (servico_id,),
+    ).fetchall()
+    conexao.close()
+    return render_template(
+        "agendamento/profissionais.html", servico=servico, profissionais=profissionais
+    )
+
+
+@agendamento.route("/horario")
+def escolher_horario():
+    """Passo 3: a cliente escolhe o dia e depois um horário da lista ou digita outro."""
+    servico_id = request.args.get("servico", type=int)
+    profissional_id = request.args.get("profissional", type=int)
+    dia = ler_data(request.args.get("data"))
+
+    conexao = banco.conectar()
+    servico = buscar_servico(conexao, servico_id)
+    profissional = buscar_profissional_do_servico(conexao, profissional_id, servico_id)
+    dias = dias_disponiveis(conexao, profissional)
+    horarios = horarios_livres(conexao, profissional, servico, dia) if dia else []
+    periodos = periodos_livres(conexao, profissional, dia) if dia else []
+    conexao.close()
+
+    return render_template(
+        "agendamento/horarios.html",
+        servico=servico,
+        profissional=profissional,
+        dias=dias,
+        dia=dia,
+        horarios=horarios,
+        periodos=periodos,
+        passo_minutos=PASSO_MINUTOS,
+        nomes_dias=NOMES_DIAS,
+        aviso=request.args.get("aviso"),
+    )
+
+
+@agendamento.route("/confirmar", methods=["GET", "POST"])
+def confirmar():
+    """Passo 4: a cliente informa nome e telefone (opcional) e o agendamento é gravado."""
+    dados = request.form if request.method == "POST" else request.args
+    servico_id = dados.get("servico", type=int)
+    profissional_id = dados.get("profissional", type=int)
+    dia = ler_data(dados.get("data"))
+    inicio = ler_hora(dados.get("hora"))
+
+    conexao = banco.conectar()
+    servico = buscar_servico(conexao, servico_id)
+    profissional = buscar_profissional_do_servico(conexao, profissional_id, servico_id)
+    if dia is None:
+        conexao.close()
+        abort(400)
+
+    def voltar_para_horarios(aviso):
+        conexao.close()
+        return redirect(url_for(
+            "agendamento.escolher_horario",
+            servico=servico_id,
+            profissional=profissional_id,
+            data=dia.isoformat(),
+            aviso=aviso,
+        ))
+
+    if inicio is None or inicio % PASSO_MINUTOS != 0:
+        return voltar_para_horarios(
+            f"Digite um horário de {PASSO_MINUTOS} em {PASSO_MINUTOS} minutos (por exemplo, 15:40)."
+        )
+    hora = para_hora(inicio)
+
+    # Ao gravar, trava o banco para escrita até o fim: assim duas clientes
+    # enviando ao mesmo tempo não conseguem passar as duas pela conferência abaixo.
+    if request.method == "POST":
+        conexao.execute("BEGIN IMMEDIATE")
+
+    # Confere sempre: o horário pode ter sido digitado, ou outra cliente
+    # pode ter pegado o horário enquanto esta escolhia.
+    if not cabe_no_horario(conexao, profissional, servico, dia, inicio):
+        if request.method == "POST":
+            return voltar_para_horarios("Esse horário não está mais disponível. Escolha outro, por favor.")
+        return voltar_para_horarios(
+            f"{servico['nome']} leva {servico['duracao_minutos']} minutos e não cabe às {hora}"
+            f" na agenda de {profissional['nome']}. Veja os períodos livres e escolha outro horário."
+        )
+
+    erro = None
+    if request.method == "POST":
+        nome = request.form.get("nome", "").strip()
+        telefone = request.form.get("telefone", "").strip()
+        if not nome:
+            erro = "Informe o seu nome."
+        else:
+            conexao.execute(
+                "INSERT INTO agendamentos"
+                " (profissional_id, servico_id, nome_cliente, telefone_cliente, data, hora_inicio)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (profissional_id, servico_id, nome, telefone or None, dia.isoformat(), hora),
+            )
+            conexao.commit()
+            conexao.close()
+            return render_template(
+                "agendamento/sucesso.html",
+                servico=servico,
+                profissional=profissional,
+                dia=dia,
+                hora=hora,
+                nome=nome,
+            )
+
+    conexao.close()
+    return render_template(
+        "agendamento/confirmar.html",
+        servico=servico,
+        profissional=profissional,
+        dia=dia,
+        hora=hora,
+        erro=erro,
+        nome=request.form.get("nome", ""),
+        telefone=request.form.get("telefone", ""),
+    )
+```
+
+## Claude
+
+Li o CLAUDE.md e o código atual (`agendamento.py`, `banco.py`, templates). Esta é a minha proposta para a área da profissional:
+
+**Páginas (em `app/profissional.py`)**
+1. `/profissional/`: lista as 4 profissionais. Ela clica no próprio nome. Não tem senha, já que você pediu só a escolha do nome.
+2. `/profissional/<id>`: a página dela, com duas partes:
+   - **Agenda do dia**: por padrão mostra hoje, e um seletor permite ver outro dia. Lista em ordem de horário: hora de início e fim, serviço, nome da cliente e telefone. Se for o dia de folga dela ou o salão estiver fechado, a página avisa.
+   - **Meus horários**: um formulário já preenchido com início e fim do expediente, início e fim do almoço e o dia de folga (escolhido entre os dias em que o salão abre).
+3. `POST /profissional/<id>/horarios`: salva as alterações e volta para a página com um aviso.
+
+**Conferências ao salvar**
+- O início precisa vir antes do fim, e o almoço precisa caber dentro do expediente.
+- Se a mudança deixar de fora algum agendamento futuro já marcado (fora do novo expediente, dentro do novo almoço ou no novo dia de folga), nada é salvo. A página lista quais agendamentos dão conflito, para a profissional resolver primeiro.
+
+**Templates** em `app/templates/profissional/`: `escolher.html` e `painel.html`, em HTML simples no mesmo estilo dos de agendamento.
+
+**Uma decisão para você confirmar:** para não repetir código, eu importaria de `app/agendamento.py` as funções `para_minutos`, `para_hora`, `ler_data`, `ler_hora` e a lista `NOMES_DIAS`, sem alterar nada nesse arquivo. Como cada um de vocês cuida de um arquivo, uma mudança nessas funções do lado do agendamento afetaria a área da profissional. A alternativa é copiar essas poucas funções para `profissional.py`.
+
+Nenhuma dependência nova. Posso seguir assim? E você prefere importar ou copiar as funções?
+
+## Usuária
+
+Pode seguir assim, e ao inves de importar ou copiar as funções quero que crie um arquivo util onde qualquer outro lugar pode importar esses métodos.
+
+## Claude
+
+Como você pediu um ajuste, descrevo a proposta atualizada antes de escrever o código, como o CLAUDE.md pede:
+
+- **Novo arquivo `app/util.py`** com `para_minutos`, `para_hora`, `ler_data`, `ler_hora` e `NOMES_DIAS`, que qualquer parte do sistema pode importar.
+- **`app/profissional.py`** importa essas funções de `app/util.py`.
+- O resto continua igual à proposta anterior: escolha do nome, página com a agenda do dia, formulário de horários e as mesmas conferências ao salvar.
+
+**Falta decidir uma coisa sobre `app/agendamento.py`:** hoje esse arquivo tem a própria cópia dessas funções.
+- **(a)** Eu não mexo nele, e ele continua com as cópias dele por enquanto. A outra pessoa passa a usar `util.py` quando quiser.
+- **(b)** Eu tiro as cópias de `agendamento.py` e faço ele importar de `util.py`. O comportamento não muda, mas eu estaria alterando o arquivo da outra pessoa.
+
+Prefiro a (a), para não mexer na parte de quem cuida do agendamento. Posso seguir com a (a)?
+
+## Usuária
+
+a
+
+### Ferramenta: Write
+
+```
+{
+  "file_path": "C:\\Users\\Windows\\agenda-salao-agentica\\app\\util.py",
+  "content": "\"\"\"Funções de apoio que qualquer parte do sistema pode importar.\"\"\"\n\nfrom datetime import datetime\n\n# Dias da semana na ordem do weekday() do Python: 0 = segunda ... 6 = domingo.\nNOMES_DIAS = [\"segunda\", \"terça\", \"quarta\", \"quinta\", \"sexta\", \"sábado\", \"domingo\"]\n\n\ndef para_minutos(hora):\n    \"\"\"Converte \"09:30\" em 570 (minutos desde a meia-noite).\"\"\"\n    horas, minutos = hora.split(\":\")\n    return int(horas) * 60 + int(minutos)\n\n\ndef para_hora(minutos):\n    \"\"\"Converte 570 em \"09:30\".\"\"\"\n    return f\"{minutos // 60:02d}:{minutos % 60:02d}\"\n\n\ndef ler_hora(texto):\n    \"\"\"Converte o horário digitado (\"15:40\") em minutos. Devolve None se for inválido.\"\"\"\n    try:\n        return para_minutos(datetime.strptime(texto, \"%H:%M\").strftime(\"%H:%M\"))\n    except (TypeError, ValueError):\n        return None\n\n\ndef ler_data(texto):\n    \"\"\"Converte \"2026-11-24\" em date. Devolve None se o texto for inválido.\"\"\"\n    try:\n        return datetime.strptime(texto, \"%Y-%m-%d\").date()\n    except (TypeError, ValueError):\n        return None\n"
+}
+```
+
+### Ferramenta: Write
+
+```
+{
+  "file_path": "C:\\Users\\Windows\\agenda-salao-agentica\\app\\profissional.py",
+  "content": "\"\"\"Área da profissional. As páginas ficam em templates/profissional/.\n\nA profissional escolhe o próprio nome, vê a agenda do dia e pode alterar\no horário de trabalho, o intervalo de almoço e o dia de folga.\n\"\"\"\n\nfrom datetime import date\n\nfrom flask import Blueprint, abort, redirect, render_template, request, url_for\n\nfrom app import banco\nfrom app.util import NOMES_DIAS, ler_data, ler_hora, para_hora, para_minutos\n\nprofissional = Blueprint(\"profissional\", __name__, url_prefix=\"/profissional\")\n\n\n# ---------- Funções de apoio ----------\n\ndef buscar_profissional(conexao, profissional_id):\n    encontrada = conexao.execute(\n        \"SELECT * FROM profissionais WHERE id = ?\", (profissional_id,)\n    ).fetchone()\n    if encontrada is None:\n        abort(404)\n    return encontrada\n\n\ndef dias_fechados(conexao):\n    \"\"\"Dias da semana em que o salão não abre (0 = segunda ... 6 = domingo).\"\"\"\n    return [linha[\"dia_semana\"] for linha in conexao.execute(\"SELECT dia_semana FROM dias_fechados\")]\n\n\ndef agenda_do_dia(conexao, profissional_id, dia):\n    \"\"\"Atendimentos da profissional naquele dia, em ordem de horário.\"\"\"\n    linhas = conexao.execute(\n        \"SELECT a.hora_inicio, a.nome_cliente, a.telefone_cliente,\"\n        \" s.nome AS servico, s.duracao_minutos\"\n        \" FROM agendamentos a JOIN servicos s ON s.id = a.servico_id\"\n        \" WHERE a.profissional_id = ? AND a.data = ?\"\n        \" ORDER BY a.hora_inicio\",\n        (profissional_id, dia.isoformat()),\n    ).fetchall()\n    atendimentos = []\n    for linha in linhas:\n        fim = para_minutos(linha[\"hora_inicio\"]) + linha[\"duracao_minutos\"]\n        atendimentos.append({\n            \"inicio\": linha[\"hora_inicio\"],\n            \"fim\": para_hora(fim),\n            \"servico\": linha[\"servico\"],\n            \"cliente\": linha[\"nome_cliente\"],\n            \"telefone\": linha[\"telefone_cliente\"],\n        })\n    return atendimentos\n\n\ndef conferir_horarios(novos, fechados):\n    \"\"\"Confere se os horários digitados fazem sentido. Devolve a mensagem de erro ou None.\"\"\"\n    inicio = novos[\"inicio_trabalho\"]\n    fim = novos[\"fim_trabalho\"]\n    inicio_almoco = novos[\"inicio_almoco\"]\n    fim_almoco = novos[\"fim_almoco\"]\n    if None in (inicio, fim, inicio_almoco, fim_almoco):\n        return \"Preencha todos os horários no formato 09:30.\"\n    if inicio >= fim:\n        return \"O início do expediente precisa ser antes do fim.\"\n    if inicio_almoco >= fim_almoco:\n        return \"O início do almoço precisa ser antes do fim do almoço.\"\n    if inicio_almoco < inicio or fim_almoco > fim:\n        return \"O almoço precisa ficar dentro do expediente.\"\n    if novos[\"dia_folga\"] not in range(7) or novos[\"dia_folga\"] in fechados:\n        return \"Escolha um dia de folga em que o salão abre.\"\n    return None\n\n\ndef agendamentos_em_conflito(conexao, profissional_id, novos):\n    \"\"\"Agendamentos de hoje em diante que ficariam de fora com os novos horários:\n    no dia de folga, fora do expediente ou durante o almoço.\"\"\"\n    linhas = conexao.execute(\n        \"SELECT a.data, a.hora_inicio, a.nome_cliente, s.nome AS servico, s.duracao_minutos\"\n        \" FROM agendamentos a JOIN servicos s ON s.id = a.servico_id\"\n        \" WHERE a.profissional_id = ? AND a.data >= ?\"\n        \" ORDER BY a.data, a.hora_inicio\",\n        (profissional_id, date.today().isoformat()),\n    ).fetchall()\n    conflitos = []\n    for linha in linhas:\n        dia = ler_data(linha[\"data\"])\n        inicio = para_minutos(linha[\"hora_inicio\"])\n        fim = inicio + linha[\"duracao_minutos\"]\n        na_folga = dia.weekday() == novos[\"dia_folga\"]\n        fora_do_expediente = inicio < novos[\"inicio_trabalho\"] or fim > novos[\"fim_trabalho\"]\n        no_almoco = inicio < novos[\"fim_almoco\"] and novos[\"inicio_almoco\"] < fim\n        if na_folga or fora_do_expediente or no_almoco:\n            conflitos.append({\n                \"dia\": dia,\n                \"inicio\": linha[\"hora_inicio\"],\n                \"fim\": para_hora(fim),\n                \"servico\": linha[\"servico\"],\n                \"cliente\": linha[\"nome_cliente\"],\n            })\n    return conflitos\n\n\ndef mostrar_painel(conexao, escolhida, dia, horarios, aviso=None, erro=None, conflitos=None):\n    \"\"\"Monta a página da profissional: agenda do dia e formulário de horários.\"\"\"\n    fechados = dias_fechados(conexao)\n    if dia.weekday() in fechados:\n        situacao_do_dia = \"O salão não abre nesse dia.\"\n    elif dia.weekday() == escolhida[\"dia_folga\"]:\n        situacao_do_dia = \"Esse é o seu dia de folga.\"\n    else:\n        situacao_do_dia = None\n    return render_template(\n        \"profissional/painel.html\",\n        profissional=escolhida,\n        dia=dia,\n        atendimentos=agenda_do_dia(conexao, escolhida[\"id\"], dia),\n        situacao_do_dia=situacao_do_dia,\n        horarios=horarios,\n        dias_de_folga=[numero for numero in range(7) if numero not in fechados],\n        nomes_dias=NOMES_DIAS,\n        aviso=aviso,\n        erro=erro,\n        conflitos=conflitos or [],\n    )\n\n\n# ---------- Páginas ----------\n\n@profissional.route(\"/\")\ndef inicio():\n    \"\"\"A profissional escolhe o próprio nome.\"\"\"\n    conexao = banco.conectar()\n    profissionais = conexao.execute(\"SELECT * FROM profissionais ORDER BY nome\").fetchall()\n    conexao.close()\n    return render_template(\"profissional/escolher.html\", profissionais=profissionais)\n\n\n@profissional.route(\"/<int:profissional_id>\")\ndef painel(profissional_id):\n    \"\"\"Agenda do dia (hoje, se nenhum dia for escolhido) e horários da profissional.\"\"\"\n    dia = ler_data(request.args.get(\"data\")) or date.today()\n    conexao = banco.conectar()\n    escolhida = buscar_profissional(conexao, profissional_id)\n    horarios = {\n        \"inicio_trabalho\": escolhida[\"inicio_trabalho\"],\n        \"fim_trabalho\": escolhida[\"fim_trabalho\"],\n        \"inicio_almoco\": escolhida[\"inicio_almoco\"],\n        \"fim_almoco\": escolhida[\"fim_almoco\"],\n        \"dia_folga\": escolhida[\"dia_folga\"],\n    }\n    pagina = mostrar_painel(conexao, escolhida, dia, horarios, aviso=request.args.get(\"aviso\"))\n    conexao.close()\n    return pagina\n\n\n@profissional.route(\"/<int:profissional_id>/horarios\", methods=[\"POST\"])\ndef alterar_horarios(profissional_id):\n    \"\"\"Salva o novo horário de trabalho, almoço e folga, se nenhum agendamento ficar de fora.\"\"\"\n    campos = [\"inicio_trabalho\", \"fim_trabalho\", \"inicio_almoco\", \"fim_almoco\"]\n    novos = {campo: ler_hora(request.form.get(campo)) for campo in campos}\n    novos[\"dia_folga\"] = request.form.get(\"dia_folga\", type=int)\n\n    # O que foi digitado volta para o formulário se algo der errado.\n    digitados = {campo: request.form.get(campo, \"\") for campo in campos}\n    digitados[\"dia_folga\"] = novos[\"dia_folga\"]\n\n    conexao = banco.conectar()\n    escolhida = buscar_profissional(conexao, profissional_id)\n\n    # Trava o banco para escrita até o fim: assim nenhuma cliente consegue\n    # marcar um horário entre a conferência abaixo e a gravação.\n    conexao.execute(\"BEGIN IMMEDIATE\")\n\n    erro = conferir_horarios(novos, dias_fechados(conexao))\n    conflitos = []\n    if erro is None:\n        conflitos = agendamentos_em_conflito(conexao, profissional_id, novos)\n        if conflitos:\n            erro = (\"Nada foi salvo: estes agendamentos ficariam fora do novo horário.\"\n                    \" Resolva-os primeiro.\")\n\n    if erro:\n        pagina = mostrar_painel(conexao, escolhida, date.today(), digitados,\n                                erro=erro, conflitos=conflitos)\n        conexao.close()\n        return pagina\n\n    conexao.execute(\n        \"UPDATE profissionais SET inicio_trabalho = ?, fim_trabalho = ?,\"\n        \" inicio_almoco = ?, fim_almoco = ?, dia_folga = ? WHERE id = ?\",\n        (\n            para_hora(novos[\"inicio_trabalho\"]),\n            para_hora(novos[\"fim_trabalho\"]),\n            para_hora(novos[\"inicio_almoco\"]),\n            para_hora(novos[\"fim_almoco\"]),\n            novos[\"dia_folga\"],\n            profissional_id,\n        ),\n    )\n    conexao.commit()\n    conexao.close()\n    return redirect(url_for(\"profissional.painel\", profissional_id=profissional_id,\n                            aviso=\"Horários salvos.\"))\n"
+}
+```
+
+### Ferramenta: Write
+
+```
+{
+  "file_path": "C:\\Users\\Windows\\agenda-salao-agentica\\app\\templates\\profissional\\escolher.html",
+  "content": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>Área da profissional</title>\n</head>\n<body>\n    <h1>Área da profissional</h1>\n    <h2>Quem é você?</h2>\n    <ul>\n        {% for profissional in profissionais %}\n        <li>\n            <a href=\"{{ url_for('profissional.painel', profissional_id=profissional.id) }}\">{{ profissional.nome }}</a>\n        </li>\n        {% endfor %}\n    </ul>\n    <p><a href=\"{{ url_for('inicio') }}\">Voltar ao início</a></p>\n</body>\n</html>\n"
+}
+```
+
+### Ferramenta: Write
+
+```
+{
+  "file_path": "C:\\Users\\Windows\\agenda-salao-agentica\\app\\templates\\profissional\\painel.html",
+  "content": "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>Área da profissional - {{ profissional.nome }}</title>\n</head>\n<body>\n    <h1>Olá, {{ profissional.nome }}</h1>\n\n    {% if aviso %}\n    <p><strong>{{ aviso }}</strong></p>\n    {% endif %}\n\n    <h2>Agenda de {{ dia.strftime('%d/%m/%Y') }} ({{ nomes_dias[dia.weekday()] }})</h2>\n    <form method=\"get\" action=\"{{ url_for('profissional.painel', profissional_id=profissional.id) }}\">\n        <label>Ver outro dia: <input type=\"date\" name=\"data\" value=\"{{ dia.isoformat() }}\"></label>\n        <button type=\"submit\">Ver agenda</button>\n    </form>\n\n    {% if situacao_do_dia %}\n    <p>{{ situacao_do_dia }}</p>\n    {% endif %}\n\n    {% if atendimentos %}\n    <table border=\"1\" cellpadding=\"4\">\n        <tr>\n            <th>Horário</th>\n            <th>Serviço</th>\n            <th>Cliente</th>\n            <th>Telefone</th>\n        </tr>\n        {% for atendimento in atendimentos %}\n        <tr>\n            <td>{{ atendimento.inicio }} às {{ atendimento.fim }}</td>\n            <td>{{ atendimento.servico }}</td>\n            <td>{{ atendimento.cliente }}</td>\n            <td>{{ atendimento.telefone or '-' }}</td>\n        </tr>\n        {% endfor %}\n    </table>\n    {% else %}\n    <p>Nenhuma cliente marcada nesse dia.</p>\n    {% endif %}\n\n    <h2>Meus horários</h2>\n\n    {% if erro %}\n    <p><strong>{{ erro }}</strong></p>\n    {% endif %}\n\n    {% if conflitos %}\n    <ul>\n        {% for conflito in conflitos %}\n        <li>\n            {{ conflito.dia.strftime('%d/%m/%Y') }} ({{ nomes_dias[conflito.dia.weekday()] }}),\n            {{ conflito.inicio }} às {{ conflito.fim }}: {{ conflito.servico }} com {{ conflito.cliente }}\n        </li>\n        {% endfor %}\n    </ul>\n    {% endif %}\n\n    <form method=\"post\" action=\"{{ url_for('profissional.alterar_horarios', profissional_id=profissional.id) }}\">\n        <p>\n            Expediente:\n            <input type=\"time\" name=\"inicio_trabalho\" value=\"{{ horarios.inicio_trabalho }}\" required>\n            às\n            <input type=\"time\" name=\"fim_trabalho\" value=\"{{ horarios.fim_trabalho }}\" required>\n        </p>\n        <p>\n            Almoço:\n            <input type=\"time\" name=\"inicio_almoco\" value=\"{{ horarios.inicio_almoco }}\" required>\n            às\n            <input type=\"time\" name=\"fim_almoco\" value=\"{{ horarios.fim_almoco }}\" required>\n        </p>\n        <p>\n            <label>Dia de folga:\n                <select name=\"dia_folga\">\n                    {% for numero in dias_de_folga %}\n                    <option value=\"{{ numero }}\" {% if numero == horarios.dia_folga %}selected{% endif %}>{{ nomes_dias[numero] }}</option>\n                    {% endfor %}\n                </select>\n            </label>\n        </p>\n        <button type=\"submit\">Salvar horários</button>\n    </form>\n\n    <p><a href=\"{{ url_for('profissional.inicio') }}\">Não sou {{ profissional.nome }}</a></p>\n    <p><a href=\"{{ url_for('inicio') }}\">Voltar ao início</a></p>\n</body>\n</html>\n"
+}
+```
+
+### Resultado
+
+```
+File created successfully at: C:\Users\Windows\agenda-salao-agentica\app\util.py (file state is current in your context — no need to Read it back)
+```
+
+### Resultado
+
+```
+The file C:\Users\Windows\agenda-salao-agentica\app\profissional.py has been updated successfully. (file state is current in your context — no need to Read it back)
+```
+
+### Resultado
+
+```
+File created successfully at: C:\Users\Windows\agenda-salao-agentica\app\templates\profissional\escolher.html (file state is current in your context — no need to Read it back)
+```
+
+### Resultado
+
+```
+File created successfully at: C:\Users\Windows\agenda-salao-agentica\app\templates\profissional\painel.html (file state is current in your context — no need to Read it back)
+```
+
+## Claude
+
+Agora vou testar com um banco temporário no scratchpad, para não mexer no `app/salao.db`:
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "ls .venv >/dev/null 2>&1 && PY=.venv/Scripts/python || PY=python; cat > \"C:/Users/Windows/AppData/Local/Temp/claude/637c7c48f359f900/3c6842ea-0264-4d9b-93f2-f1815b5c9945/scratchpad/teste.py\" <<'EOF'\nimport os, sys\nfrom datetime import date, timedelta\nsys.path.insert(0, os.getcwd())\nfrom app import banco\nbanco.CAMINHO_BANCO = sys.argv[1]\nif os.path.exists(banco.CAMINHO_BANCO): os.remove(banco.CAMINHO_BANCO)\nfrom app import create_app\nc = create_app().test_client()\n# Marlene (id 1), folga segunda. Agendamento fictício em próximo dia útil às 17:30\ndia = date.today() + timedelta(days=1)\nwhile dia.weekday() in (0, 6): dia += timedelta(days=1)\ncon = banco.conectar()\ncon.execute(\"INSERT INTO agendamentos (profissional_id, servico_id, nome_cliente, telefone_cliente, data, hora_inicio) VALUES (1,1,'Cliente Teste','(00) 0000-0000',?,'17:30')\", (dia.isoformat(),))\ncon.commit(); con.close()\nr = c.get(\"/profissional/\"); print(r.status_code, \"Marlene\" in r.text)\nr = c.get(f\"/profissional/1?data={dia.isoformat()}\"); print(r.status_code, \"Cliente Teste\" in r.text, \"17:30 às 18:00\" in r.text)\nbase = dict(inicio_trabalho=\"09:00\", fim_trabalho=\"18:00\", inicio_almoco=\"12:00\", fim_almoco=\"13:00\", dia_folga=\"0\")\nr = c.post(\"/profissional/1/horarios\", data={**base, \"fim_trabalho\": \"17:00\"}); print(\"conflito:\", \"Nada foi salvo\" in r.text, \"Cliente Teste\" in r.text)\nr = c.post(\"/profissional/1/horarios\", data={**base, \"inicio_almoco\": \"14:00\"}); print(\"almoco invertido:\", \"precisa ser antes\" in r.text)\nr = c.post(\"/profissional/1/horarios\", data={**base, \"dia_folga\": \"6\"}); print(\"domingo:\", \"salão abre\" in r.text)\nr = c.post(\"/profissional/1/horarios\", data={**base, \"inicio_almoco\": \"12:30\", \"fim_almoco\": \"13:30\"}, follow_redirects=True); print(\"salvo:\", \"Horários salvos.\" in r.text, 'value=\"12:30\"' in r.text)\nr = c.get(\"/profissional/99\"); print(r.status_code)\nEOF\n$PY \"C:/Users/Windows/AppData/Local/Temp/claude/637c7c48f359f900/3c6842ea-0264-4d9b-93f2-f1815b5c9945/scratchpad/teste.py\" \"C:/Users/Windows/AppData/Local/Temp/claude/637c7c48f359f900/3c6842ea-0264-4d9b-93f2-f1815b5c9945/scratchpad/teste.db\"; git status --short",
+  "description": "Test professional area with temporary database"
+}
+```
+
+### Resultado
+
+```
+200 True
+200 True True
+conflito: True True
+almoco invertido: True
+domingo: True
+salvo: True True
+404
+ M app/profissional.py
+ M registro/gabrieli.md
+?? app/templates/profissional/escolher.html
+?? app/templates/profissional/painel.html
+?? app/util.py
+```
+
+## Claude
+
+A área da profissional está pronta, e os testes passaram todos.
+
+**Arquivos**
+- **`app/util.py`** (novo): `para_minutos`, `para_hora`, `ler_hora`, `ler_data` e `NOMES_DIAS`, que qualquer parte do sistema pode importar. Como você escolheu, `agendamento.py` continua com as próprias cópias e eu não mexi nele.
+- **`app/profissional.py`**: três páginas.
+  - `/profissional/`: a profissional escolhe o próprio nome.
+  - `/profissional/<id>`: mostra a agenda do dia (hoje, ou outro dia escolhido) com horário, serviço, cliente e telefone. Avisa quando é o dia de folga dela ou o salão está fechado. Embaixo fica o formulário "Meus horários".
+  - `POST /profissional/<id>/horarios`: confere os horários e salva.
+- **`app/templates/profissional/`**: `escolher.html` e `painel.html`.
+
+**Como o salvamento funciona**
+- Antes de salvar, confere se o expediente e o almoço estão em ordem, se o almoço cabe dentro do expediente e se a folga cai num dia em que o salão abre.
+- Se algum agendamento de hoje em diante ficar de fora com os novos horários, nada é salvo e a página lista esses agendamentos.
+- O banco fica travado durante a conferência, como já acontece no agendamento. Assim nenhuma cliente consegue marcar um horário entre a conferência e a gravação.
+
+**Testes:** rodei com um banco temporário fora do projeto, então o `app/salao.db` não mudou. Passaram a lista de nomes, a agenda com uma cliente fictícia e o bloqueio por conflito. Também passaram os erros de almoço invertido e de folga no domingo, uma alteração salva com sucesso e o erro 404 para uma profissional que não existe.
+
+O `git status` mostra o `registro/gabrieli.md` como alterado. Essa mudança não é minha, porque não li nem mexi em nada de `registro/`. Ainda não fiz commit.
+
+## Usuária
+
+para eu fazer o teste 8 preciso que limpe os meus agendamentos salvos
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "python -c \"\nimport sqlite3\nc = sqlite3.connect('app/salao.db')\nfor l in c.execute('SELECT id, profissional_id, data, hora_inicio, nome_cliente FROM agendamentos ORDER BY data, hora_inicio'): print(l)\nprint('total:', c.execute('SELECT COUNT(*) FROM agendamentos').fetchone()[0])\n\"",
+  "description": "List saved appointments in the database"
+}
+```
+
+### Resultado
+
+```
+(4, 3, '2026-11-25', '15:00', 'barbara')
+(3, 3, '2026-11-25', '16:00', 'Aline')
+(2, 3, '2026-11-27', '15:00', 'gabrieli')
+(1, 1, '2026-12-24', '11:00', 'gabrieli')
+total: 4
+```
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "python -c \"\nimport sqlite3\nc = sqlite3.connect('app/salao.db')\nc.execute('DELETE FROM agendamentos'); c.commit()\nprint('restantes:', c.execute('SELECT COUNT(*) FROM agendamentos').fetchone()[0])\nfor l in c.execute('SELECT nome, inicio_trabalho, fim_trabalho, inicio_almoco, fim_almoco, dia_folga FROM profissionais'): print(l)\n\"",
+  "description": "Delete all appointments, keep the rest"
+}
+```
+
+### Resultado
+
+```
+restantes: 0
+('Marlene', '09:00', '18:00', '12:00', '13:00', 0)
+('Carla', '09:00', '18:00', '12:00', '13:00', 2)
+('Ana', '10:00', '19:00', '13:00', '14:00', 1)
+('Bia', '08:00', '17:00', '12:00', '13:00', 5)
+```
+
+## Claude
+
+Apaguei os 4 agendamentos que estavam salvos no `app/salao.db`, e a tabela de agendamentos está vazia agora:
+
+- barbara, 25/11 às 15:00, com Ana
+- Aline, 25/11 às 16:00, com Ana
+- gabrieli, 27/11 às 15:00, com Ana
+- gabrieli, 24/12 às 11:00, com Marlene
+
+O resto do banco continua como estava. A folga da Bia está no **sábado**, e nos dados iniciais era quinta, então provavelmente você alterou isso num teste anterior. Se o teste 8 precisar dos horários originais, rode `flask --app app iniciar-banco`. Esse comando volta tudo ao estado inicial e também apaga os agendamentos.
+
+## Usuária
+
+quero ver o uso do modelo para essa sessão e também que exporte ela para a pasta sessoes e crie um arquivo chamado E2-gabrieli.md com toda essa sessão.
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "ls -d sessoes 2>&1; ls sessoes 2>/dev/null; ls -la /c/Users/Windows/.claude/projects/C--Users-Windows-agenda-salao-agentica/ | head -30",
+  "description": "Check sessoes folder and session transcripts"
+}
+```
+
+### Resultado
+
+```
+ls: cannot access 'sessoes': No such file or directory
+total 4704
+drwxr-xr-x 1 Windows 197121       0 Nov 24 22:57 .
+drwxr-xr-x 1 Windows 197121       0 Nov 24 01:24 ..
+-rw-r--r-- 1 Windows 197121 3826867 Nov 24 23:09 02141f0c-583d-4697-b6e7-5ac2c92218d5.jsonl
+-rw-r--r-- 1 Windows 197121  599382 Nov 24 23:45 3c6842ea-0264-4d9b-93f2-f1815b5c9945.jsonl
+-rw-r--r-- 1 Windows 197121  375017 Nov 24 01:28 6546e6c7-67f8-42d2-80b3-4c98f552639d.jsonl
+drwxr-xr-x 1 Windows 197121       0 Nov 24 01:24 memory
+```
+
+### Ferramenta: Bash
+
+```
+{
+  "command": "cd /c/Users/Windows/.claude/projects/C--Users-Windows-agenda-salao-agentica && python -c \"\nimport json\nfrom collections import Counter\ntipos=Counter(); uso=Counter(); modelos=Counter(); ids=set()\nfor l in open('3c6842ea-0264-4d9b-93f2-f1815b5c9945.jsonl',encoding='utf-8'):\n    d=json.loads(l); tipos[d.get('type')]+=1\n    m=d.get('message') or {}\n    if d.get('type')=='assistant' and m.get('usage') and m.get('id') not in ids:\n        ids.add(m.get('id')); modelos[m.get('model')]+=1\n        for k,v in m['usage'].items():\n            if isinstance(v,int): uso[k]+=v\nprint(tipos); print(modelos); print(len(ids)); print(dict(uso))\n\"",
+  "description": "Summarize transcript entries and token usage"
+}
+```
+
+### Resultado
+
+```
+Counter({'assistant': 25, 'attachment': 24, 'data-flow-records': 16, 'user': 15, 'api-request': 12, 'api-request-blob': 11, 'mode': 8, 'permission-mode': 8, 'session-owner': 8, 'atis-latch': 8, 'last-prompt': 7, 'system': 7, 'file-history-snapshot': 6, 'ai-title': 6, 'file-history-delta': 4, 'tools-used': 2, 'api-request-shape': 1})
+Counter({'claude-opus-5-5': 11})
+11
+{'input_tokens': 24, 'cache_creation_input_tokens': 34511, 'cache_read_input_tokens': 625028, 'output_tokens': 12118}
+Shell cwd was reset to C:\Users\Windows\agenda-salao-agentica
+```

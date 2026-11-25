@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Área da profissional</title>
+</head>
+<body>
+    <h1>Área da profissional</h1>
+    <h2>Quem é você?</h2>
+    <ul>
+        {% for profissional in profissionais %}
+        <li>
+            <a href="{{ url_for('profissional.painel', profissional_id=profissional.id) }}">{{ profissional.nome }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    <p><a href="{{ url_for('inicio') }}">Voltar ao início</a></p>
+</body>
+</html>

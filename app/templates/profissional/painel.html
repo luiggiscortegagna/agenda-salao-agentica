@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Área da profissional - {{ profissional.nome }}</title>
+</head>
+<body>
+    <h1>Olá, {{ profissional.nome }}</h1>
+
+    {% if aviso %}
+    <p><strong>{{ aviso }}</strong></p>
+    {% endif %}
+
+    <h2>Agenda de {{ dia.strftime('%d/%m/%Y') }} ({{ nomes_dias[dia.weekday()] }})</h2>
+    <form method="get" action="{{ url_for('profissional.painel', profissional_id=profissional.id) }}">
+        <label>Ver outro dia: <input type="date" name="data" value="{{ dia.isoformat() }}"></label>
+        <button type="submit">Ver agenda</button>
+    </form>
+
+    {% if situacao_do_dia %}
+    <p>{{ situacao_do_dia }}</p>
+    {% endif %}
+
+    {% if atendimentos %}
+    <table border="1" cellpadding="4">
+        <tr>
+            <th>Horário</th>
+            <th>Serviço</th>
+            <th>Cliente</th>
+            <th>Telefone</th>
+        </tr>
+        {% for atendimento in atendimentos %}
+        <tr>
+            <td>{{ atendimento.inicio }} às {{ atendimento.fim }}</td>
+            <td>{{ atendimento.servico }}</td>
+            <td>{{ atendimento.cliente }}</td>
+            <td>{{ atendimento.telefone or '-' }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <p>Nenhuma cliente marcada nesse dia.</p>
+    {% endif %}
+
+    <h2>Meus horários</h2>
+
+    {% if erro %}
+    <p><strong>{{ erro }}</strong></p>
+    {% endif %}
+
+    {% if conflitos %}
+    <ul>
+        {% for conflito in conflitos %}
+        <li>
+            {{ conflito.dia.strftime('%d/%m/%Y') }} ({{ nomes_dias[conflito.dia.weekday()] }}),
+            {{ conflito.inicio }} às {{ conflito.fim }}: {{ conflito.servico }} com {{ conflito.cliente }}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('profissional.alterar_horarios', profissional_id=profissional.id) }}">
+        <p>
+            Expediente:
+            <input type="time" name="inicio_trabalho" value="{{ horarios.inicio_trabalho }}" required>
+            às
+            <input type="time" name="fim_trabalho" value="{{ horarios.fim_trabalho }}" required>
+        </p>
+        <p>
+            Almoço:
+            <input type="time" name="inicio_almoco" value="{{ horarios.inicio_almoco }}" required>
+            às
+            <input type="time" name="fim_almoco" value="{{ horarios.fim_almoco }}" required>
+        </p>
+        <p>
+            <label>Dia de folga:
+                <select name="dia_folga">
+                    {% for numero in dias_de_folga %}
+                    <option value="{{ numero }}" {% if numero == horarios.dia_folga %}selected{% endif %}>{{ nomes_dias[numero] }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        </p>
+        <button type="submit">Salvar horários</button>
+    </form>
+
+    <p><a href="{{ url_for('profissional.inicio') }}">Não sou {{ profissional.nome }}</a></p>
+    <p><a href="{{ url_for('inicio') }}">Voltar ao início</a></p>
+</body>
+</html>
