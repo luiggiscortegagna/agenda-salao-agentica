@@ -102,8 +102,6 @@ Minha previsão da correção já errou em um ponto: achei que ele resolveria de
 
 ## Etapa E3: teste de expediente, almoço e folga no agendamento
 
-### Etapa E3: teste de expediente, almoço e folga no agendamento
-
 ### Antes (escrito em 2026-11-25 19:36)
 - O que muda nesta etapa: sem código novo porque o agente já implementou essas regras na E1 sem eu pedir, aqui eu só testo junto com as mudanças que a área da profissional permite desde a E2.
 - Tempo que eu acho que vai levar: 15 minutos para rodar os sete casos à mão
@@ -125,8 +123,27 @@ Minha previsão da correção já errou em um ponto: achei que ele resolveria de
 ### Achado fora dos casos: expediente em minuto quebrado (2026-11-25 20:03)
 
 - O que é: a área da profissional aceita salvar o expediente em qualquer minuto, e o agendamento só aceita horários de 5 em 5 minutos. Juntando os dois, a lista da cliente mostra horários que não dá pra marcar.
-- Como reproduzir: na área da profissional, salvar o expediente da Marlene como 09:07 às 18:00 (é aceito); como cliente, pedir corte com ela na sexta 27/11 e clicar em 09:07 na lista (ou qualquer outro horário da lista já que são números quebrados)
+- Como reproduzir: na área da profissional, salvar o expediente da Marlene como 09:07 às 18:00 (é aceito), como cliente, pedir corte com ela na sexta 27/11 e clicar em 09:07 na lista (ou qualquer outro horário da lista já que são números quebrados)
 - O que deveria acontecer: ou a profissional não consegue salvar 09:07, ou a cliente consegue marcar o horário que a lista oferece.
 - O que acontece: a lista mostra 09:07, 09:37, 10:07 e assim por diante, e ao clicar volta o aviso "Digite um horário de 5 em 5 minutos (por exemplo, 15:40)."
 - Por que nenhum caso pegou: os casos da E1 só testam o agendamento, os da E2 só a área da profissional, e os da E3 mudam o expediente para um horário redondo (15:00). Cada parte passou em todos os seus casos, o erro só aparece quando as duas se juntam.
 - Como achei: testando no site o que aconteceria se eu colocasse um número quebrado, foi por curiosidade.
+
+## Resumo parcial (montado em 2026-12-05 a partir das anotações acima, falta a E4, que é da Gabrieli)
+
+| Etapa               | Tempo previsto | Tempo real                                  | Casos: aposta     | Casos: passaram de primeira       | Confiança antes | Confiança depois |
+| ---                 | ---            | ---                                         | ---               | ---                               | ---             | ---              |
+| E0 (com a Gabrieli) | 25 min         | 15 min                                      | sem casos         | sem casos                         | 8               | 7                |
+| E1                  | 45 min         | 26 min até a 1ª rodada, 1h10 com a correção | 7 de 9            | 7 de 9 (errei quais: casos 7 e 9) | 7               | 7                |
+| Correção da E1      | 25 min         | 25 min                                      | não quebra nenhum | não quebrou; 9 de 9 na 2ª rodada  |                 |                  |
+| E3 (só teste)       | ___            | ___                                         | 7 de 7            | 7 de 7                            | 7               | ___              |
+
+Erros e como foram descobertos
+- Casos 6 e 7 da E1 (grade de 30 minutos): o 6 eu previ ao ler o plano do agente e confirmei testando à mão, o 7, testando à mão.
+- Lacuna da primeira proposta de correção da E1 (não cobria a Marlene): na revisão da proposta, antes de aprovar.
+- Expediente em minuto quebrado (encontro da E1 com a E2): lendo o código, confirmado na tela em 25/11.
+
+Uso do modelo: E0 US$ 0,63 (14 min de sessão), E1 US$ 1,27 (1h14 de sessão), E3 nenhum. Total estimado US$ 1,90, dentro do plano Pro, sem uso extra.
+
+O que a hipótese dizia e o que vi até aqui: esperava erro em combinações de regras. Nos 25 casos das três etapas, nenhuma falha veio de regra de conflito mal implementada. As duas falhas da E1 vieram da grade de horários, e o único erro de combinação apareceu no encontro das duas partes, fora dos casos.
+Tinha anotado em E1 correção 25 minutos e depois anotei 15, erro meu.
