@@ -87,3 +87,8 @@ As validações dos horários e folga se tiver agendamento já marcado foi tudo 
 - De 0 a 10, quanto confio agora: 10
 - consumo de tokens e uso: Até agora a sessão gastou 1.025.491 tokens no total, em 16 chamadas ao modelo. Custo estimado de $1.03. Duração total 59 minutos e 31 segundos
 - Sessão exportada em: sessoes\E2-gabrieli.txt
+
+
+### Notas durante a E4 (começadas em 2026-12-06 19:24)
+
+Analisando os casos parece que os 4 primeiros casos de teste irão passar por serem casos mais simples. Os casos de 7 a 9 já tinha testado na E3 e tinham passado, por isso acho que irão passar de primeira.
