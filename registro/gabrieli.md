@@ -92,3 +92,8 @@ As validações dos horários e folga se tiver agendamento já marcado foi tudo 
 ### Notas durante a E4 (começadas em 2026-12-06 19:24)
 
 Analisando os casos parece que os 4 primeiros casos de teste irão passar por serem casos mais simples. Os casos de 7 a 9 já tinha testado na E3 e tinham passado, por isso acho que irão passar de primeira.
+
+- Tempo que acho que vai levar: 50 minutos, por aí.
+- Quantos dos 11 casos acho que passam de primeira: 9
+- O que vou deixar com o agente e o que vou conferir eu mesma: Com o agente vou deixar a parte da programação, e eu vou testar manualmente se ele fez certo e se os casos passam.
+- Confiança de 0 a 10 de que vai funcionar: 9
