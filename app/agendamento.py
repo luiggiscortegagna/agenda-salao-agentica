@@ -91,7 +91,7 @@ def dias_disponiveis(conexao, profissional):
 
 def intervalos_ocupados(conexao, profissional, dia):
     """Intervalos (início, fim) em minutos em que a profissional não pode atender:
-    o almoço e os agendamentos já marcados naquele dia, em ordem."""
+    o almoço, os agendamentos já marcados e os horários que ela bloqueou naquele dia, em ordem."""
     ocupados = [(para_minutos(profissional["inicio_almoco"]), para_minutos(profissional["fim_almoco"]))]
     agendados = conexao.execute(
         "SELECT a.hora_inicio, s.duracao_minutos FROM agendamentos a"
@@ -102,6 +102,12 @@ def intervalos_ocupados(conexao, profissional, dia):
     for agendado in agendados:
         inicio = para_minutos(agendado["hora_inicio"])
         ocupados.append((inicio, inicio + agendado["duracao_minutos"]))
+    bloqueios = conexao.execute(
+        "SELECT hora_inicio, hora_fim FROM bloqueios WHERE profissional_id = ? AND data = ?",
+        (profissional["id"], dia.isoformat()),
+    ).fetchall()
+    for bloqueio in bloqueios:
+        ocupados.append((para_minutos(bloqueio["hora_inicio"]), para_minutos(bloqueio["hora_fim"])))
     return sorted(ocupados)
 
 

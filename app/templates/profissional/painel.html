@@ -28,6 +28,7 @@
             <th>Serviço</th>
             <th>Cliente</th>
             <th>Telefone</th>
+            <th></th>
         </tr>
         {% for atendimento in atendimentos %}
         <tr>
@@ -35,12 +36,60 @@
             <td>{{ atendimento.servico }}</td>
             <td>{{ atendimento.cliente }}</td>
             <td>{{ atendimento.telefone or '-' }}</td>
+            <td>
+                {% if dia >= hoje %}
+                <form method="post" action="{{ url_for('profissional.cancelar_atendimento', profissional_id=profissional.id, agendamento_id=atendimento.id) }}"
+                      onsubmit="return confirm('Cancelar este atendimento? O horário volta a ficar livre.');">
+                    <button type="submit">Cancelar</button>
+                </form>
+                {% endif %}
+            </td>
         </tr>
         {% endfor %}
     </table>
     {% else %}
     <p>Nenhuma cliente marcada nesse dia.</p>
     {% endif %}
+
+    {% if bloqueios %}
+    <h3>Horários bloqueados</h3>
+    <ul>
+        {% for bloqueio_do_dia in bloqueios %}
+        <li>
+            {{ bloqueio_do_dia.hora_inicio }} às {{ bloqueio_do_dia.hora_fim }}
+            <form method="post" action="{{ url_for('profissional.desbloquear', profissional_id=profissional.id, bloqueio_id=bloqueio_do_dia.id) }}" style="display: inline">
+                <button type="submit">Remover bloqueio</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    <h2>Bloquear horário</h2>
+    <p>As clientes não conseguem marcar no intervalo bloqueado.</p>
+
+    {% if erro_bloqueio %}
+    <p><strong>{{ erro_bloqueio }}</strong></p>
+    {% endif %}
+
+    {% if conflitos_bloqueio %}
+    <ul>
+        {% for conflito in conflitos_bloqueio %}
+        <li>{{ conflito.inicio }} às {{ conflito.fim }}: {{ conflito.servico }} com {{ conflito.cliente }}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('profissional.bloquear', profissional_id=profissional.id) }}">
+        <p>
+            <label>Dia: <input type="date" name="data" value="{{ bloqueio.data }}" required></label>
+            das
+            <input type="time" name="inicio" value="{{ bloqueio.inicio }}" required>
+            às
+            <input type="time" name="fim" value="{{ bloqueio.fim }}" required>
+        </p>
+        <button type="submit">Bloquear</button>
+    </form>
 
     <h2>Meus horários</h2>
 

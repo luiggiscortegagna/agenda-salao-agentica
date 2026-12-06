@@ -48,6 +48,19 @@ CREATE TABLE dias_fechados (
 );
 """
 
+# Intervalos em que a profissional não atende (por exemplo, ida ao médico).
+# Fica separada das outras tabelas para poder ser criada também num banco
+# que já existe, sem apagar os agendamentos.
+TABELA_BLOQUEIOS = """
+CREATE TABLE IF NOT EXISTS bloqueios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profissional_id INTEGER NOT NULL REFERENCES profissionais(id),
+    data TEXT NOT NULL,
+    hora_inicio TEXT NOT NULL,
+    hora_fim TEXT NOT NULL
+);
+"""
+
 # Dados fictícios.
 SERVICOS = [
     ("Corte", 30),
@@ -79,6 +92,7 @@ def recriar_banco():
     """Apaga todas as tabelas, cria de novo e cadastra os dados fictícios."""
     conexao = conectar()
     conexao.executescript("""
+        DROP TABLE IF EXISTS bloqueios;
         DROP TABLE IF EXISTS agendamentos;
         DROP TABLE IF EXISTS profissional_servico;
         DROP TABLE IF EXISTS servicos;
@@ -86,6 +100,7 @@ def recriar_banco():
         DROP TABLE IF EXISTS dias_fechados;
     """)
     conexao.executescript(TABELAS)
+    conexao.executescript(TABELA_BLOQUEIOS)
 
     id_do_servico = {}
     for nome, duracao in SERVICOS:
@@ -117,9 +132,14 @@ def recriar_banco():
 
 
 def criar_banco_se_nao_existir():
-    """Na primeira vez que a aplicação sobe, cria o banco. Depois disso não mexe em nada."""
+    """Na primeira vez que a aplicação sobe, cria o banco. Depois disso só cria
+    a tabela de bloqueios, se ela ainda não existir; o resto não é alterado."""
     if not os.path.exists(CAMINHO_BANCO):
         recriar_banco()
+        return
+    conexao = conectar()
+    conexao.executescript(TABELA_BLOQUEIOS)
+    conexao.close()
 
 
 @click.command("iniciar-banco")

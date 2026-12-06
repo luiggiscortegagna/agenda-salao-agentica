@@ -99,3 +99,38 @@ Analisando os casos parece que os 4 primeiros casos de teste irão passar por se
 - Confiança de 0 a 10 de que vai funcionar: 9
 
 Luiggi comentou sobre os minutos quebrados, mantenho minha aposta dos 9 casos que passam mas a confiança cai para 7
+
+### Durante da E4 (escrito em 2026-12-06 19:43)
+tempo conversa com o claude para gerar as coisas: inicio 19:46 depois de aceitar e tudo mais as mudanças q ele propôs, terminou em 19:52.
+
+Ele sugeriu:  Na tabela da agenda do dia, cada atendimento ganha um botão "Cancelar", que pede confirmação antes. Isso eu tinha imaginado.
+criou uma nova rota post para apagar o registro do banco.
+Outro ponto nessa rota:  Ela confere se o atendimento é dessa profissional e é de hoje em diante.
+
+Ele quer criar uma nova tabela chamada bloqueios,  Ela recusa nestes casos:
+  - horário inválido ou início depois do fim;
+  - fora do expediente;
+  - dia passado, de folga ou com o salão fechado;
+  - choque com algum atendimento já marcado. Nesse caso mostra a lista dos atendimentos, como já acontece em "Meus horários", e ela pode cancelar antes.
+- A gravação usa BEGIN IMMEDIATE, como em alterar_horarios, para nenhuma cliente marcar no meio da conferência.
+- Os bloqueios aparecem na agenda do dia, com um botão "Remover bloqueio". Você não pediu isso, mas sem ele um bloqueio feito por engano ficaria para sempre. Se preferir, eu tiro.
+
+Deixei ele fazer essas sugestões, inclusive gostei que ele quis fazer um botão para remover bloqueio caso a profissional queira modificar isso. pq se n ele iria ficar para sempre lá sem poder mudar.
+
+### Depois da E4 (escrito em 2026-12-06 19:43)
+Da para considerar que 10 dos 11 casos passaram de primeira, o caso 5 fiquei na dúvida se seria o comportamento correto e preciso validar com o Luiggi.  Bloqueei o tempo das 15 às 16, tentei agendar manicure às 15 e não apareceu esse horário, porém apareceu o das 16 livre. Teria q ver se deveria aparecer esse horário das 16.
+
+Consumo do agente: 
+ Usage by model:
+  claude-haiku-5-5:       1.3k input, 221 output, 0 cache read, 0 cache write ($0.0002)
+  claude-opus-5-5:        116 input, 13.8k output, 658.2k cache read, 45.5k cache write ($0.77)
+  Prompt cache (main):    10 requests · 93% of input tokens from cache · no misses · warm (1h TTL, last activity 33m 36s ago)
+
+   Session
+  Estimated cost:         $0.77
+  Total duration (API):   1m 59s
+  Total duration (wall):  42m 38s
+
+  Chutei que ia dar uns 50 minutos de atividade e deu aprox 43.
+
+  Minha confiança se manteve em 9, pois ele soube lidar bem com essa questão de bloqueio e cancelamento.
