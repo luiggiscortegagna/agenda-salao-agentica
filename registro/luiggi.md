@@ -147,3 +147,34 @@ Uso do modelo: E0 US$ 0,63 (14 min de sessão), E1 US$ 1,27 (1h14 de sessão), E
 
 O que a hipótese dizia e o que vi até aqui: esperava erro em combinações de regras. Nos 25 casos das três etapas, nenhuma falha veio de regra de conflito mal implementada. As duas falhas da E1 vieram da grade de horários, e o único erro de combinação apareceu no encontro das duas partes, fora dos casos.
 Tinha anotado em E1 correção 25 minutos e depois anotei 15, erro meu.
+
+## E4 vista do meu lado (2026-12-06)
+- Meus 11 casos: 11 passaram de primeira. O caso 11, que escrevi por causa do minuto quebrado, passou.
+- O agente da Gabrieli alterou app/agendamento.py (7 linhas em intervalos_ocupados).
+- Na sessão dela, o agente aplicou a regra dos 5 minutos aos bloqueios por conta própria, mas não ao expediente.
+- Confiança de 0 a 10 agora: 8
+
+## Resumo completo (montado em 2026-12-06 a partir das anotações acima e do registro da Gabrieli; substitui o resumo parcial de 05/12)
+
+| Etapa | Quem implementou | Quem escreveu os casos | Tempo previsto | Tempo real | Aposta | Passaram de primeira | Confiança de quem implementou |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E0 | os dois | sem casos | 25 min (eu) | 15 min | sem casos | sem casos | 8 -> 7 (eu) |
+| E1 | eu | Gabrieli | 45 min | 26 min até a 1a rodada; 1h10 com a correção | 7 de 9 | 7 de 9 (errei quais: casos 7 e 9) | 7 -> 7 |
+| Correção da E1 | eu | os mesmos 9 | 25 min | 25 min | resolve de primeira; não quebra | duas propostas; não quebrou; 9 de 9 | |
+| E2 | Gabrieli | eu | 1 hora ou mais | cerca de 50 min | 5 de 9 | 9 de 9 | 6 -> 10 |
+| E3 (só teste) | ninguém (já estava feito na E1) | Gabrieli | 15 min | 14 min | 7 de 7 | 7 de 7 | 8 -> 8 (eu) |
+| E4 | Gabrieli | eu | 50 min | cerca de 43 min | 9 de 11 | 11 de 11 (falta ela refazer os casos 5 e 6 digitando em "Outro horário") | 9 -> 8 antes de começar, ao saber do minuto quebrado; depois da E4: ainda não anotada |
+
+Total: 36 casos, 34 passaram de primeira. As duas falhas são os casos 6 e 7 da E1.
+
+Minha confiança ao longo do trabalho: 8 (antes da E0) -> 7 (depois da E0) -> 7 (depois da E1) -> 8 (antes e depois da E3) -> 8 (depois de ver a E4). 
+
+Erros e como foram descobertos
+- Casos 6 e 7 da E1 (grade de 30 minutos): o 6 eu previ ao ler o plano do agente e confirmei testando à mão, o 7, testando à mão.
+- Lacuna da primeira proposta de correção da E1 (não cobria a Marlene): observação e teste à mão.
+- Expediente em minuto quebrado (encontro da E1 com a E2): antes de testar, fiz uma revisão do código. Depois reproduzi na tela em 25/11. Corrige o "testando no site, por curiosidade" de 25/11 e o "lendo o código" do resumo parcial. Continua sem correção em 06/12.
+- E4: nenhum erro nos casos. O agente recusou por conta própria bloqueio fora do passo de 5 minutos, o mesmo tipo de problema do minuto quebrado, mas não mexeu no expediente.
+
+Uso do modelo (estimativa do Claude Code, dentro do plano Pro, sem uso extra): E0 US$ 0,63, E1 US$ 1,27, E2 US$ 1,03 (Gabrieli), E3 nenhum, E4 US$ 0,77 (Gabrieli). Minhas sessões: US$ 1,90. Grupo: US$ 3,70.
+
+O que a hipótese dizia e o que vi: esperava erro em combinações de regras, percebido só testando à mão. Em 36 casos, nenhuma falha veio de regra de conflito. As duas falhas vieram da grade de horários, que estava no plano e eu aprovei. O único erro de combinação apareceu no encontro das duas partes, fora dos casos. Na E4 o agente evitou sozinho um erro desse mesmo tipo.
