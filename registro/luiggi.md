@@ -163,7 +163,7 @@ Tinha anotado em E1 correção 25 minutos e depois anotei 15, erro meu.
 | Correção da E1 | eu | os mesmos 9 | 25 min | 25 min | resolve de primeira; não quebra | duas propostas; não quebrou; 9 de 9 | |
 | E2 | Gabrieli | eu | 1 hora ou mais | cerca de 50 min | 5 de 9 | 9 de 9 | 6 -> 10 |
 | E3 (só teste) | ninguém (já estava feito na E1) | Gabrieli | 15 min | 14 min | 7 de 7 | 7 de 7 | 8 -> 8 (eu) |
-| E4 | Gabrieli | eu | 50 min | cerca de 43 min | 9 de 11 | 11 de 11 (falta ela refazer os casos 5 e 6 digitando em "Outro horário") | 9 -> 8 antes de começar, ao saber do minuto quebrado; depois da E4: ainda não anotada |
+| E4 | Gabrieli | eu | 50 min | cerca de 43 min | 9 de 11 | 11 de 11 | 9 -> 8 antes de começar, ao saber do minuto quebrado; depois da E4: 8 |
 
 Total: 36 casos, 34 passaram de primeira. As duas falhas são os casos 6 e 7 da E1.
 
