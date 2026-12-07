@@ -171,7 +171,7 @@ Minha confiança ao longo do trabalho: 8 (antes da E0) -> 7 (depois da E0) -> 7 
 
 Erros e como foram descobertos
 - Casos 6 e 7 da E1 (grade de 30 minutos): o 6 eu previ ao ler o plano do agente e confirmei testando à mão, o 7, testando à mão.
-- Lacuna da primeira proposta de correção da E1 (não cobria a Marlene): observação e teste à mão.
+- Lacuna da primeira proposta de correção da E1 (não cobria a Marlene): observação.
 - Expediente em minuto quebrado (encontro da E1 com a E2): antes de testar, fiz uma revisão do código. Depois reproduzi na tela em 25/11. Corrige o "testando no site, por curiosidade" de 25/11 e o "lendo o código" do resumo parcial. Continua sem correção em 06/12.
 - E4: nenhum erro nos casos. O agente recusou por conta própria bloqueio fora do passo de 5 minutos, o mesmo tipo de problema do minuto quebrado, mas não mexeu no expediente.
 
