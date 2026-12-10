@@ -41,3 +41,5 @@ O comando apaga todas as tabelas, cria de novo e cadastra os dados fictícios.
 **Atenção: todos os agendamentos são apagados.**
 
 Link para acessar a apresentação do trabalho, está no arquivo link_apresentacao.md dentro da pasta apresentacao.
+
+O artigo está localizado dentro da pasta artigos
